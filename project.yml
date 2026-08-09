@@ -1,0 +1,41 @@
+name: Whip
+options:
+  bundleIdPrefix: com.arcea
+  deploymentTarget:
+    macOS: "13.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+targets:
+  Whip:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/App
+      - Sources/Shared
+    info:
+      path: Supporting/App-Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.arcea.Whip
+        PRODUCT_NAME: Whip
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Supporting/Whip.entitlements
+    dependencies:
+      - target: WhipWidget
+        embed: true
+  WhipWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Sources/Widget
+      - Sources/Shared
+    info:
+      path: Supporting/Widget-Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.arcea.Whip.Widget
+        PRODUCT_NAME: Whip Widget
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Supporting/WhipWidget.entitlements

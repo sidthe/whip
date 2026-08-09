@@ -1,0 +1,32 @@
+# The Xcode project is generated from project.yml by XcodeGen — see the README.
+# Keeping it out of the repo also keeps xcuserdata (window state, breakpoints,
+# absolute paths, the local username) from ever being committed.
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Build output
+build/
+DerivedData/
+.swiftpm/
+*.o
+*.dSYM/
+
+# Local runtime state — this is the user's own usage data and must never leave
+# the machine. Whip writes these into its App Group container or the home
+# directory in normal operation; these rules exist so a stray copy in the repo
+# cannot be committed by accident.
+usage-snapshot.json
+whip-rate-limits.json
+claude-loop-monitor-rate-limits.json
+.whip_queue_state.json
+.rate_limit_lock
+
+# Claude Code transcripts and any local capture of them
+*.jsonl
+.claude/settings.local.json
+
+# macOS
+.DS_Store
