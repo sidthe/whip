@@ -14,6 +14,10 @@ targets:
     sources:
       - Sources/App
       - Sources/Shared
+      # The harness ships as bundle resources so the installer and the README
+      # hand out the same bytes. These are the only copies.
+      - path: templates
+        buildPhase: resources
     info:
       path: Supporting/App-Info.plist
     settings:

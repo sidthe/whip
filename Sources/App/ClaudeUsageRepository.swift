@@ -20,7 +20,7 @@ actor ClaudeUsageRepository {
         timestampFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     }
 
-    func load(loopEnabled: Bool) throws -> UsageSnapshot {
+    func load(loopEnabled: Bool, breakerStates: [CircuitBreaker.ProjectState]) throws -> UsageSnapshot {
         let root = URL(fileURLWithPath: settings.claudeProjectsPath, isDirectory: true)
         guard FileManager.default.fileExists(atPath: root.path) else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: root.path])
@@ -57,7 +57,7 @@ actor ClaudeUsageRepository {
         }
 
         let officialLimit = OfficialRateLimitState.load()
-        let queueState = QueueState.load(projectPath: settings.projectPath)
+        let projects = projectStates(breakerStates: breakerStates)
         return UsageSnapshot(
             tokens: tokens,
             messages: messages,
@@ -71,9 +71,32 @@ actor ClaudeUsageRepository {
             officialUsagePercentage: officialLimit?.fiveHourPercentage,
             officialWeeklyUsagePercentage: officialLimit?.sevenDayPercentage,
             officialWeeklyResetAt: officialLimit?.sevenDayResetAt,
-            queueStatus: queueState.status,
-            queueUpdatedAt: queueState.updatedAt
+            queueStatus: QueueStatus.mostUrgent(of: projects.map(\.status)),
+            queueUpdatedAt: projects.compactMap(\.updatedAt).max(),
+            projects: projects
         )
+    }
+
+    /// Combine what the harness published with what the breaker sees on disk.
+    /// A locked project reads as paused regardless of the last status its
+    /// script wrote, because the lock is what the next tick will act on.
+    private func projectStates(breakerStates: [CircuitBreaker.ProjectState]) -> [ProjectQueueState] {
+        breakerStates.map { breaker in
+            let published = QueueState.load(projectPath: breaker.path)
+            let root = URL(fileURLWithPath: breaker.path, isDirectory: true)
+            let harnessInstalled = FileManager.default.fileExists(
+                atPath: root.appendingPathComponent("work_manager.sh").path
+            )
+            return ProjectQueueState(
+                path: breaker.path,
+                status: breaker.isLocked ? .rateLimited : published.status,
+                updatedAt: published.updatedAt,
+                isLocked: breaker.isLocked,
+                resumeAt: breaker.resumeAt,
+                harnessInstalled: harnessInstalled,
+                failure: breaker.failure
+            )
+        }
     }
 
     private func transcriptFiles(in root: URL) throws -> [URL] {

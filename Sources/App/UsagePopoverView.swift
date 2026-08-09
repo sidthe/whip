@@ -43,7 +43,26 @@ struct UsagePopoverView: View {
                 MetricRow("Messages", store.snapshot.messages.formatted(), "bubble.left.and.bubble.right")
                 MetricRow("Estimated cost", store.snapshot.estimatedCostUSD.formatted(.currency(code: "USD")), "dollarsign.circle")
                 MetricRow("Resets", store.snapshot.resetAt.formatted(date: .omitted, time: .shortened), "timer")
-                MetricRow("Queue", store.snapshot.queueStatus.displayName, queueIcon)
+                MetricRow(queueTitle, store.snapshot.queueStatus.displayName, store.snapshot.queueStatus.iconName)
+            }
+
+            // With more than one project the aggregate alone is ambiguous —
+            // "GitHub issue available" in which repo?
+            if store.snapshot.projects.count > 1 {
+                VStack(spacing: 4) {
+                    ForEach(store.snapshot.projects) { project in
+                        HStack {
+                            Image(systemName: project.status.iconName)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 14)
+                            Text(project.name).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(project.status.displayName).foregroundStyle(.secondary)
+                        }
+                        .font(.caption)
+                        .help(project.path)
+                    }
+                }
             }
 
             Divider()
@@ -87,15 +106,9 @@ struct UsagePopoverView: View {
         return "\(store.snapshot.tokens.formatted()) / \(store.snapshot.tokenLimit.formatted())"
     }
 
-    private var queueIcon: String {
-        switch store.snapshot.queueStatus {
-        case .idle: "moon"
-        case .githubIssueAvailable: "exclamationmark.circle"
-        case .localWorkPending: "hammer"
-        case .rateLimited: "pause.circle"
-        case .backoff: "exclamationmark.triangle"
-        case .notConfigured: "questionmark.circle"
-        }
+    private var queueTitle: String {
+        let count = store.snapshot.projects.count
+        return count > 1 ? "Queue (\(count) projects)" : "Queue"
     }
 
     @ViewBuilder

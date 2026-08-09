@@ -24,16 +24,20 @@ final class UsageStore: ObservableObject {
 
     func refresh() async {
         do {
-            let breaker = CircuitBreaker(projectPath: settings.projectPath)
-            let loopEnabled = await breaker.isLoopEnabled()
-            let result = try await ClaudeUsageRepository(settings: settings).load(loopEnabled: loopEnabled)
+            let breaker = CircuitBreaker(projectPaths: settings.projectPaths)
+            let breakerStates = await breaker.projectStates()
+            let loopEnabled = !breakerStates.contains { $0.isLocked }
+            let result = try await ClaudeUsageRepository(settings: settings)
+                .load(loopEnabled: loopEnabled, breakerStates: breakerStates)
             snapshot = result
             errorMessage = nil
-            LoopFileManager.synchronize(
-                projectPath: settings.projectPath,
-                officialUsagePercentage: result.officialUsagePercentage,
-                officialResetAt: result.resetAt
-            )
+            for path in settings.projectPaths {
+                LoopFileManager.synchronize(
+                    projectPath: path,
+                    officialUsagePercentage: result.officialUsagePercentage,
+                    officialResetAt: result.resetAt
+                )
+            }
             writeWidgetSnapshot(result)
         } catch {
             errorMessage = error.localizedDescription
@@ -43,7 +47,7 @@ final class UsageStore: ObservableObject {
     func setLoopEnabled(_ enabled: Bool) {
         Task {
             do {
-                try await CircuitBreaker(projectPath: settings.projectPath)
+                try await CircuitBreaker(projectPaths: settings.projectPaths)
                     .setLoopEnabled(enabled, resumeAt: snapshot.resetAt)
                 await refresh()
             } catch {
@@ -58,13 +62,30 @@ final class UsageStore: ObservableObject {
         Task { await refresh() }
     }
 
+    func addProject(_ path: String) {
+        var updated = settings
+        updated.projectPaths = MonitorSettings.normalize(settings.projectPaths + [path])
+        saveSettings(updated)
+    }
+
+    func removeProject(_ path: String) {
+        var updated = settings
+        updated.projectPaths.removeAll { $0 == path }
+        saveSettings(updated)
+        harnessMessage = "Removed \((path as NSString).lastPathComponent). Its loop.md is no longer maintained."
+    }
+
+    /// Installs, or refreshes, the harness in one project. Re-running is how a
+    /// project picks up an updated template, so the script is always rewritten.
     func installHarness(at path: String) {
         do {
             try QueueHarnessInstaller.install(at: path)
-            var updated = settings
-            updated.projectPath = path
-            saveSettings(updated)
-            harnessMessage = "Harness installed. Whip will maintain .claude/loop.md."
+            if !settings.projectPaths.contains(path) {
+                addProject(path)
+            } else {
+                Task { await refresh() }
+            }
+            harnessMessage = "Harness installed in \((path as NSString).lastPathComponent)."
         } catch {
             harnessMessage = error.localizedDescription
         }
@@ -76,10 +97,25 @@ final class UsageStore: ObservableObject {
     }
 }
 
+/// Copies the harness out of the app bundle.
+///
+/// `templates/work_manager.sh` and `templates/loop.md` ship as resources and
+/// are the only copies. They were previously duplicated as string constants
+/// here, which meant clicking the button and following the README installed
+/// different harnesses.
 private enum QueueHarnessInstaller {
     enum InstallError: LocalizedError {
         case invalidProject
-        var errorDescription: String? { "Choose an existing automation project folder first." }
+        case missingTemplate(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidProject:
+                "Choose an existing automation project folder first."
+            case .missingTemplate(let name):
+                "\(name) is missing from the app bundle. Rebuild Whip."
+            }
+        }
     }
 
     static func install(at path: String) throws {
@@ -90,44 +126,53 @@ private enum QueueHarnessInstaller {
             throw InstallError.invalidProject
         }
 
+        // The script is always rewritten, so re-running picks up an updated
+        // template. Anything the user changed in it would be overwritten, which
+        // is why project-specific behaviour belongs in loop.md instead.
         let managerURL = root.appendingPathComponent("work_manager.sh")
-        if !FileManager.default.fileExists(atPath: managerURL.path) {
-            try workManager.write(to: managerURL, atomically: true, encoding: .utf8)
-        }
+        try template(named: "work_manager", extension: "sh")
+            .write(to: managerURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: 0o755)], ofItemAtPath: managerURL.path)
 
+        try ignoreRuntimeFiles(in: root)
+
+        // loop.md is the user's file — Whip only maintains its guard block —
+        // so an existing one is never replaced.
         let claudeDirectory = root.appendingPathComponent(".claude", isDirectory: true)
         try FileManager.default.createDirectory(at: claudeDirectory, withIntermediateDirectories: true)
         let loopURL = claudeDirectory.appendingPathComponent("loop.md")
         if !FileManager.default.fileExists(atPath: loopURL.path) {
-            try loopInstructions.write(to: loopURL, atomically: true, encoding: .utf8)
+            try template(named: "loop", extension: "md")
+                .write(to: loopURL, atomically: true, encoding: .utf8)
         }
     }
 
-    private static let workManager = """
-    #!/bin/bash
-    set -euo pipefail
-    state_file=.whip_queue_state.json
-    publish() { jq -n --arg status \"$1\" --argjson updated_at \"$(date +%s)\" '{status:$status,updated_at:$updated_at}' > \"$state_file.tmp\" && mv \"$state_file.tmp\" \"$state_file\"; echo \"STATUS: $1\"; }
-    if [[ -f .rate_limit_lock ]]; then
-      unlock=\"$(tr -dc '0-9' < .rate_limit_lock)\"
-      if [[ \"$unlock\" =~ ^[0-9]+$ ]] && (( $(date +%s) < unlock )); then publish RATE_LIMITED; exit 0; fi
-      rm -f .rate_limit_lock
-    fi
-    if ! git diff-index --quiet HEAD --; then publish LOCAL_WORK_PENDING; exit 0; fi
-    if ! issue=\"$(gh issue list --state open --limit 1 --json number,title,body --jq '.[0]')\"; then date -v+1H +%s > .rate_limit_lock; publish BACKOFF; exit 0; fi
-    if [[ \"$issue\" != \"null\" && -n \"$issue\" ]]; then publish GITHUB_ISSUE_AVAILABLE; echo \"Issue Data: $issue\"; exit 0; fi
-    publish IDLE
-    """
+    /// The queue state and the lock are runtime files, not work. Committing
+    /// them would put a machine's local state into shared history, and leaving
+    /// them untracked makes the project look permanently dirty to the harness.
+    private static func ignoreRuntimeFiles(in root: URL) throws {
+        let entries = [".whip_queue_state.json", ".rate_limit_lock"]
+        let gitignore = root.appendingPathComponent(".gitignore")
+        let existing = (try? String(contentsOf: gitignore, encoding: .utf8)) ?? ""
+        let lines = Set(existing.split(whereSeparator: \.isNewline).map(String.init))
+        let missing = entries.filter { !lines.contains($0) }
+        guard !missing.isEmpty else { return }
 
-    private static let loopInstructions = """
-    Run `./work_manager.sh` and parse its STATUS strictly.
+        var updated = existing
+        if !updated.isEmpty && !updated.hasSuffix("\n") { updated += "\n" }
+        if !updated.isEmpty { updated += "\n" }
+        updated += "# Whip runtime state — local to this machine\n"
+        updated += missing.joined(separator: "\n") + "\n"
+        try updated.write(to: gitignore, atomically: true, encoding: .utf8)
+    }
 
-    If STATUS is RATE_LIMITED, BACKOFF, or IDLE, stop this cycle immediately without calling tools.
-    If STATUS is LOCAL_WORK_PENDING, finish the existing local work, test it, and commit it.
-    If STATUS is GITHUB_ISSUE_AVAILABLE, implement only the supplied issue, test it, and commit it.
-    If an error persists, run `date -v+1H +%s > .rate_limit_lock` and stop. Never retry the same failing action.
-    """
+    private static func template(named name: String, extension ext: String) throws -> String {
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext),
+              let contents = try? String(contentsOf: url, encoding: .utf8)
+        else { throw InstallError.missingTemplate("\(name).\(ext)") }
+        return contents
+    }
+
 }
 
 /// Keeps the project-level `.claude/loop.md` aligned with the official local
@@ -176,17 +221,28 @@ private enum LoopFileManager {
         return result
     }
 
+    // The guard is generated, not a second copy of the instructions: the rules
+    // live above it in loop.md, and this block only says which of them apply
+    // right now. Keeping it short is what stops it drifting from the template.
     private static let activeGuard = """
     \(begin)
-    ## Whip loop guard
-    Run `./work_manager.sh` first and parse its `STATUS` strictly. If it reports `RATE_LIMITED`, `BACKOFF`, or `IDLE`, stop this cycle immediately without calling tools or starting work. If it reports `LOCAL_WORK_PENDING` or `GITHUB_ISSUE_AVAILABLE`, do only that bounded task, test it, and commit it. Never retry a persistent error; write `date -v+1H +%s > .rate_limit_lock` and stop.
+    ## Whip loop guard — active
+
+    Whip is running and the quota is below \(Int(pauseThreshold))%. Follow the instructions above,
+    starting with `./work_manager.sh`.
     \(end)
     """
 
     private static let pausedGuard = """
     \(begin)
     ## Whip loop guard — quota pause
-    Whip detected that Claude Code's official 5-hour quota is at least 85% used. Stop this cycle immediately. Do not call tools, retry requests, poll GitHub, or start new work. Wait for the next loop cycle after Claude Code's reset time.
+
+    Claude Code's official 5-hour quota is at or above \(Int(pauseThreshold))% used. **Stop this
+    cycle immediately.** Do not call tools, poll GitHub, retry requests, or
+    start new work — not even `./work_manager.sh`. Say that Whip has paused the
+    loop, and end the tick.
+
+    Whip rewrites this block automatically once the quota resets.
     \(end)
     """
 }
