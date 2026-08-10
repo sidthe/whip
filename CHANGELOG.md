@@ -15,6 +15,11 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
   [#17](https://github.com/sidthe/whip/issues/17)).
 
 ### Fixed
+- Both schemes, **Whip** and **WhipWidget**, are now generated from
+  `project.yml`. They were left to Xcode's autocreation, which local user data
+  can suppress per target — leaving a freshly generated project offering only
+  WhipWidget in the scheme dropdown, with the app itself unbuildable from the UI
+  ([#19](https://github.com/sidthe/whip/issues/19)).
 - Settings opens in front. Whip is an accessory app, so opening Settings did not
   activate it and the window arrived behind whatever was already there — or on
   another Space, invisible ([#14](https://github.com/sidthe/whip/issues/14)).
