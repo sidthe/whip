@@ -93,10 +93,24 @@ struct UsagePopoverView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            UsageRing(used: store.snapshot.quotaFraction,
-                      weekly: store.snapshot.weeklyFraction,
-                      state: store.snapshot.loopState,
-                      unlimited: store.snapshot.hasNoPlanQuota)
+            // Two dials side by side rather than one inside the other. There is
+            // room for both at full size, and each then carries its own figure
+            // in its own middle — with concentric rings only the outer one
+            // could, and the inner arc had to be read against a number that was
+            // not its own.
+            UsageRing(fraction: store.snapshot.quotaFraction,
+                      caption: store.snapshot.hasNoPlanQuota ? "" : "5-hour",
+                      tint: fiveHourTint,
+                      unlimited: store.snapshot.hasNoPlanQuota,
+                      accessibilityWindow: "5-hour window")
+
+            if let weekly = store.snapshot.weeklyFraction {
+                UsageRing(fraction: weekly,
+                          caption: "Week",
+                          tint: weeklyTint(weekly),
+                          accessibilityWindow: "weekly window")
+            }
+
             VStack(alignment: .leading, spacing: 2) {
                 Text("Whip").font(.headline)
                 Text(store.snapshot.loopState.displayName)
@@ -107,15 +121,30 @@ struct UsagePopoverView: View {
         }
     }
 
+    /// The loop rests on this one, so it carries the loop's colour.
+    private var fiveHourTint: Color {
+        switch store.snapshot.loopState {
+        case .active:
+            // Running low turns the ring blue before it ever rests.
+            (store.snapshot.quotaFraction ?? 0) >= LoopFileController.fiveHourPauseThreshold / 100
+                && !store.snapshot.hasNoPlanQuota ? Brand.primary : Brand.running
+        case .resting: Brand.paused
+        case .unmanaged: Brand.grey
+        }
+    }
+
+    /// Deliberately not the loop state. A loop resting because the 5-hour window
+    /// is spent must not paint the week red while the week is barely touched.
+    private func weeklyTint(_ weekly: Double) -> Color {
+        weekly >= LoopFileController.weeklyPauseThreshold / 100 ? Brand.paused : Brand.primary
+    }
+
     @ViewBuilder
     private var metrics: some View {
         VStack(spacing: 9) {
-            if let used = store.snapshot.quotaFraction {
-                MetricRow("5-hour quota", "\(Int((used * 100).rounded()))% used", "gauge.with.dots.needle.50percent")
-            }
-            if let weekly = store.snapshot.officialWeeklyUsagePercentage {
-                MetricRow("Weekly quota", "\(Int(weekly.rounded()))% used", "calendar")
-            }
+            // No quota rows. Each dial now carries its own figure in its own
+            // middle, and printing "62% used" two centimetres under a ring
+            // reading 62% is the same number twice.
             MetricRow("Tokens this window", store.snapshot.tokens.formatted(), "text.word.spacing")
             MetricRow("Messages", store.snapshot.messages.formatted(), "bubble.left.and.bubble.right")
             MetricRow("Estimated cost", store.snapshot.estimatedCostUSD.formatted(.currency(code: "USD")), "dollarsign.circle")
@@ -176,82 +205,59 @@ struct UsagePopoverView: View {
     }
 }
 
-/// Two concentric rings: the 5-hour window outside, the week inside.
+/// One dial: a window's consumption, its figure in the middle, its name under it.
 ///
-/// Radius carries the timescale — the bigger ring is the shorter window — and
-/// the rows beneath carry the labels. Colour keeps meaning what it already
-/// means: how close *that* window is to resting the loop. The centre stays the
-/// 5-hour figure, because that is the one the menu bar echoes and the one that
-/// governs minute to minute.
+/// The caption is what makes two of these side by side legible — with the rings
+/// nested, radius had to carry the timescale and only the outer one could show
+/// its own number. Colour still means the same thing it always did: how close
+/// this window is to resting the loop.
 private struct UsageRing: View {
     /// Fraction of the window used. Nil when there is no live reading — the
     /// ring shows an em dash rather than a number derived from something else.
-    let used: Double?
-    /// Fraction of the week used, when Claude Code reported one.
-    var weekly: Double?
-    let state: LoopState
+    let fraction: Double?
+    let caption: String
+    let tint: Color
     /// No plan quota at all. The ring is complete rather than empty — nothing
     /// is being consumed towards a limit, which is not the same as a reading
     /// that failed to arrive.
     var unlimited = false
+    /// Named in the accessibility label, where the caption is too terse alone.
+    let accessibilityWindow: String
 
-    private static let outerDiameter: CGFloat = 60
-    private static let innerDiameter: CGFloat = 44
-
-    private var tint: Color {
-        switch state {
-        // Running low turns the ring amber-blue before it ever rests.
-        case .active: (used ?? 0) >= 0.85 && !unlimited ? Brand.primary : Brand.running
-        case .resting: Brand.paused
-        case .unmanaged: Brand.grey
-        }
-    }
-
-    /// Deliberately not `loopState`. A loop resting because the 5-hour window is
-    /// spent must not paint the week red while the week is barely touched.
-    private var weeklyTint: Color {
-        (weekly ?? 0) >= LoopFileController.weeklyPauseThreshold / 100
-            ? Brand.paused
-            : Brand.primary
-    }
+    private static let diameter: CGFloat = 54
+    private static let lineWidth: CGFloat = 6
 
     var body: some View {
-        ZStack {
-            ring(diameter: Self.outerDiameter, width: 7,
-                 fraction: unlimited ? 1 : (used ?? 0), tint: tint)
-
-            if let weekly, !unlimited {
-                ring(diameter: Self.innerDiameter, width: 5, fraction: weekly, tint: weeklyTint)
+        VStack(spacing: 4) {
+            ZStack {
+                Circle().stroke(.quaternary, lineWidth: Self.lineWidth)
+                Circle().trim(from: 0, to: unlimited ? 1 : (fraction ?? 0))
+                    .stroke(tint, style: .init(lineWidth: Self.lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                if unlimited {
+                    Image(systemName: "infinity").font(.caption.bold())
+                } else {
+                    Text(fraction.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
+                        .font(.caption.bold()).monospacedDigit()
+                }
             }
+            .frame(width: Self.diameter, height: Self.diameter)
 
-            if unlimited {
-                Image(systemName: "infinity").font(.caption.bold())
-            } else {
-                Text(used.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
-                    .font(.caption.bold()).monospacedDigit()
+            // Empty for an account with no windows at all: naming a 5-hour
+            // window under a ring that means "no limit" contradicts it.
+            if !caption.isEmpty {
+                Text(caption)
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }
-        .frame(width: Self.outerDiameter, height: Self.outerDiameter)
         .accessibilityElement()
         .accessibilityLabel(accessibility)
     }
 
-    private func ring(diameter: CGFloat, width: CGFloat, fraction: Double, tint: Color) -> some View {
-        ZStack {
-            Circle().stroke(.quaternary, lineWidth: width)
-            Circle().trim(from: 0, to: fraction)
-                .stroke(tint, style: .init(lineWidth: width, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: diameter, height: diameter)
-    }
-
     private var accessibility: String {
         if unlimited { return "no plan quota" }
-        let fiveHour = used.map { "\(Int(($0 * 100).rounded())) percent of the 5-hour window used" }
-            ?? "5-hour quota reading unavailable"
-        guard let weekly else { return fiveHour }
-        return "\(fiveHour), \(Int((weekly * 100).rounded())) percent of the weekly window used"
+        return fraction.map { "\(Int(($0 * 100).rounded())) percent of the \(accessibilityWindow) used" }
+            ?? "\(accessibilityWindow) reading unavailable"
     }
 }
 

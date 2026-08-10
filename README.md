@@ -72,9 +72,9 @@ loop file itself.
   <img src="docs/assets/screenshot-popover.png" alt="Whip's menu-bar popover showing quota and loop state" width="330">
 </p>
 
-Two rings, two timescales: the outer one is the 5-hour window, the inner one the
-week. Each is tinted by how close *it* is to resting the loop, so a comfortable
-five hours beside a week that is nearly gone reads at a glance.
+Two dials, two timescales: the rolling 5-hour window and the week. Each carries
+its own figure and its own colour for how close *it* is to resting the loop, so
+a comfortable five hours beside a week that is nearly gone reads at a glance.
 
 ## Getting started
 
