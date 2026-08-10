@@ -15,6 +15,10 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
   [#17](https://github.com/sidthe/whip/issues/17)).
 
 ### Fixed
+- Paths in Settings are shown as `~/.claude/loop.md` rather than in full. The
+  absolute form put the account's short username on screen — and into every
+  screenshot, screen share and bug report — to say something the reader already
+  knew ([#23](https://github.com/sidthe/whip/issues/23)).
 - Both schemes, **Whip** and **WhipWidget**, are now generated from
   `project.yml`. They were left to Xcode's autocreation, which local user data
   can suppress per target — leaving a freshly generated project offering only

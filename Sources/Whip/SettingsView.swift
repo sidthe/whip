@@ -104,7 +104,11 @@ struct SettingsView: View {
 
             LabeledContent("File") {
                 HStack(spacing: 6) {
-                    Text(LoopFileController.fileURL.path)
+                    // Abbreviated, like the transcripts row beneath it. The
+                    // absolute form put the account's short username on screen
+                    // — in screenshots, screen shares and bug reports — to say
+                    // something the reader already knows.
+                    Text(abbreviated(LoopFileController.fileURL.path))
                         .font(.callout).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.head)
                     Button {
@@ -235,8 +239,7 @@ struct SettingsView: View {
     }
 
     private func abbreviated(_ path: String) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
+        path.abbreviatingHomeDirectory()
     }
 
     private func chooseTranscriptsFolder() {
