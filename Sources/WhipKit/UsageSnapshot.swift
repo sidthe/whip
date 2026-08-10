@@ -8,8 +8,11 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
     var tokens: Int = 0
     var messages: Int = 0
     var estimatedCostUSD: Double = 0
-    var resetAt: Date
-    var tokenLimit: Int
+    /// When the 5-hour window refills. Nil when there is no live reading —
+    /// never a locally invented time. Falling back to a local daily window made
+    /// the displayed reset jump between the real one and an unrelated hour.
+    var resetAt: Date?
+
     var provenance: Provenance = .localEstimate
     /// False only when the user has forced resting from the menu bar. This is
     /// the switch position, not the loop state — read `loopState` for that.
@@ -50,21 +53,13 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         return min(max(officialUsagePercentage / 100, 0), 1)
     }
 
-    /// How far through the local token estimate the window is, against the
-    /// user's reference figure. Its own scale, shown only where it is labelled
-    /// as an estimate — never as quota.
-    var estimateFraction: Double {
-        guard tokenLimit > 0 else { return 0 }
-        return min(max(Double(tokens) / Double(tokenLimit), 0), 1)
-    }
-
     /// What the menu bar shows beside the mark.
     ///
     /// Resting shows when work resumes, because at that point the percentage is
     /// no longer the useful number — "100%" tells you nothing you can act on,
     /// whereas "2:10" does.
     func menuBarText(now: Date = .now) -> String {
-        if loopState == .resting, resetAt > now {
+        if loopState == .resting, let resetAt, resetAt > now {
             return resetAt.formatted(date: .omitted, time: .shortened)
         }
         guard let quotaFraction else { return "—" }

@@ -48,6 +48,10 @@ install: ## Build, install to /Applications, and wire up the statusline bridge
 uninstall: ## Remove the app, the bridge and the setting
 	./scripts/uninstall.sh
 
+.PHONY: ui
+ui: ## Render the views to .build/ui for design review
+	./scripts/render-ui.sh
+
 .PHONY: icon
 icon: ## Regenerate the app icon from the brand geometry
 	swift scripts/make-app-icon.swift

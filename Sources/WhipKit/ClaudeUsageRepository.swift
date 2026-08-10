@@ -15,21 +15,25 @@ struct ClaudeUsageRepository: Sendable {
         var filesSkipped = 0
         var rowsUnparseable = 0
         var windowStart = Date.distantPast
-        var nextReset = Date.distantFuture
     }
 
+    /// Claude's 5-hour window.
+    static let windowLength: TimeInterval = 5 * 3600
+
     private let settings: MonitorSettings
-    private let calendar: Calendar
     private let now: @Sendable () -> Date
+    /// When the current window began. Derived from the real reset instant when
+    /// one is known, so the estimate covers the same period the quota does.
+    private let windowStart: Date
 
     init(
         settings: MonitorSettings,
-        calendar: Calendar = .current,
+        windowStart: Date? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.settings = settings
-        self.calendar = calendar
         self.now = now
+        self.windowStart = windowStart ?? now().addingTimeInterval(-Self.windowLength)
     }
 
     // Claude Code has written timestamps both with and without fractional
@@ -51,8 +55,7 @@ struct ClaudeUsageRepository: Sendable {
 
         let started = now()
         var result = Estimate()
-        result.windowStart = mostRecentReset()
-        result.nextReset = nextReset()
+        result.windowStart = windowStart
         let hourAgo = started.addingTimeInterval(-3600)
 
         var seen = Set<String>()
@@ -206,45 +209,6 @@ struct ClaudeUsageRepository: Sendable {
         return nil
     }
 
-    // MARK: - The local estimate window
-
-    /// The next rollover at `resetHour` local time.
-    ///
-    /// Every date component here is optional-safe: `resetHour` is clamped at
-    /// decode time, but a force-unwrap in a 15-second polling loop is not worth
-    /// the risk, and `Calendar.date(from:)` genuinely returns nil across a DST
-    /// spring-forward when the wall-clock hour does not exist.
-    func nextReset() -> Date {
-        let current = now()
-        var components = calendar.dateComponents([.year, .month, .day], from: current)
-        components.hour = settings.resetHour
-        components.minute = 0
-        components.second = 0
-
-        // nextDate handles non-existent and repeated wall-clock times, so a DST
-        // transition shifts the window correctly instead of silently by an hour.
-        if let next = calendar.nextDate(
-            after: current,
-            matching: DateComponents(hour: settings.resetHour, minute: 0, second: 0),
-            matchingPolicy: .nextTime
-        ) {
-            return next
-        }
-        return (calendar.date(from: components) ?? current).addingTimeInterval(86_400)
-    }
-
-    func mostRecentReset() -> Date {
-        let current = now()
-        if let previous = calendar.nextDate(
-            after: current,
-            matching: DateComponents(hour: settings.resetHour, minute: 0, second: 0),
-            matchingPolicy: .nextTime,
-            direction: .backward
-        ) {
-            return previous
-        }
-        return nextReset().addingTimeInterval(-86_400)
-    }
 }
 
 /// Errors worth showing a user, with something they can act on.

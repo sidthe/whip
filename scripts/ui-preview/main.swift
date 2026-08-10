@@ -1,0 +1,105 @@
+import AppKit
+import SwiftUI
+
+// Renders Whip's views offscreen to PNGs so layout can be reviewed without a
+// running app or Screen Recording permission. Used for design review and for
+// the README screenshot.
+//
+//   ./scripts/render-ui.sh <output-directory>
+
+/// Draws through a real NSHostingView in an offscreen window.
+///
+/// ImageRenderer cannot draw AppKit-backed controls — a grouped Form comes out
+/// blank and Toggles come out as placeholder blocks — so the real view
+/// hierarchy is laid out and asked to cache its display instead.
+@MainActor
+func render(_ view: some View, size: CGSize, to url: URL) {
+    let hosting = NSHostingView(rootView: AnyView(
+        view.frame(width: size.width, height: size.height)
+    ))
+    hosting.frame = CGRect(origin: .zero, size: size)
+
+    let window = NSWindow(
+        contentRect: hosting.frame,
+        styleMask: [.titled],
+        backing: .buffered,
+        defer: false
+    )
+    window.contentView = hosting
+    window.orderFront(nil)
+
+    // Give SwiftUI a run loop turn to lay out and resolve async content.
+    RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+    hosting.layoutSubtreeIfNeeded()
+    hosting.displayIfNeeded()
+
+    guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+        FileHandle.standardError.write(Data("no bitmap for \(url.lastPathComponent)\n".utf8))
+        return
+    }
+    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+        FileHandle.standardError.write(Data("failed to encode \(url.lastPathComponent)\n".utf8))
+        return
+    }
+    try? png.write(to: url)
+    window.orderOut(nil)
+    print("wrote \(url.lastPathComponent)")
+}
+
+@MainActor
+func store(_ configure: (inout UsageSnapshot) -> Void) -> UsageStore {
+    let store = UsageStore(startPolling: false)
+    var snapshot = UsageSnapshot(resetAt: Date().addingTimeInterval(3600))
+    snapshot.tokens = 65_318_476
+    snapshot.messages = 191
+    snapshot.estimatedCostUSD = 129.63
+    snapshot.burnRateTokensPerHour = 1_240_000
+    configure(&snapshot)
+    store.previewSnapshot = snapshot
+    return store
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+
+let output = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
+try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+
+MainActor.assumeIsolated {
+    let working = store {
+        $0.officialUsagePercentage = 62
+        $0.officialWeeklyUsagePercentage = 36
+        $0.officialWeeklyResetAt = Date().addingTimeInterval(180_000)
+        $0.loopState = .active
+        $0.loopStateReason = "5-hour quota at 62% — working"
+        $0.quotaAge = .live
+    }
+    render(UsagePopoverView().environmentObject(working),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-working.png"))
+    render(SettingsView().environmentObject(working),
+           size: CGSize(width: 520, height: 600),
+           to: output.appendingPathComponent("settings.png"))
+
+    let resting = store {
+        $0.officialUsagePercentage = 100
+        $0.officialWeeklyUsagePercentage = 39
+        $0.officialWeeklyResetAt = Date().addingTimeInterval(180_000)
+        $0.loopState = .resting
+        $0.loopStateReason = "5-hour quota at 100%, resting until 14:10"
+        $0.quotaAge = .live
+    }
+    render(UsagePopoverView().environmentObject(resting),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-resting.png"))
+
+    let stale = store {
+        $0.loopState = .active
+        $0.loopStateReason = "No quota data — assuming quota is available"
+        $0.quotaAge = .stale(capturedAt: Date().addingTimeInterval(-7 * 3600))
+    }
+    render(UsagePopoverView().environmentObject(stale),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-stale.png"))
+}

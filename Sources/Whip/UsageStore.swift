@@ -1,10 +1,18 @@
+import AppKit
 import Foundation
 import SwiftUI
 import WidgetKit
 
 @MainActor
 final class UsageStore: ObservableObject {
-    @Published private(set) var snapshot = UsageSnapshot(resetAt: .now, tokenLimit: 1, provenance: .unknown)
+    @Published private(set) var snapshot = UsageSnapshot(provenance: .unknown)
+
+    /// Lets the offscreen renderer (scripts/render-ui.sh) show real views with
+    /// chosen state. Not used by the app itself.
+    var previewSnapshot: UsageSnapshot {
+        get { snapshot }
+        set { snapshot = newValue }
+    }
     @Published private(set) var settings = MonitorSettings.load()
     /// The transcript estimate failed. Cosmetic — quota and the loop still work.
     @Published private(set) var estimateError: String?
@@ -21,10 +29,12 @@ final class UsageStore: ObservableObject {
 
     private var refreshTask: Task<Void, Never>?
     private var watcher: FileWatcher?
+    private var wakeObserver: NSObjectProtocol?
     /// The transcript scan is the expensive half and only feeds a cost
     /// estimate, so it runs far less often than the quota check.
     private var lastScan: Date?
-    private var lastEstimate: ClaudeUsageRepository.Estimate?
+    private var lastEstimate: Result<ClaudeUsageRepository.Estimate, WhipError>?
+    private let engine = UsageEngine()
     /// Refresh is called from the timer, the toggle, Save, and the refresh
     /// button. Without single-flighting, a slow scan started before a toggle
     /// can resume afterwards and publish the pre-toggle decision — the UI then
@@ -53,6 +63,18 @@ final class UsageStore: ObservableObject {
                 try? await Task.sleep(for: .seconds(interval))
             }
         }
+
+        // A pending sleep resumes late after the machine wakes, so the first
+        // reading after a lid-open can be minutes old — exactly when the window
+        // has reset and the loop should be going active again.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                Log.telemetry.info("woke from sleep — refreshing")
+                await self?.refresh()
+            }
+        }
     }
 
     func stop() {
@@ -60,6 +82,10 @@ final class UsageStore: ObservableObject {
         refreshTask = nil
         watcher?.stop()
         watcher = nil
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        }
+        wakeObserver = nil
     }
 
     /// How long to sleep before the next unprompted check.
@@ -70,8 +96,8 @@ final class UsageStore: ObservableObject {
     /// sleeps until then instead of waking four times a minute to re-read the
     /// same number.
     private func nextPollInterval() -> TimeInterval {
-        guard snapshot.loopState == .resting else { return 60 }
-        let untilReset = snapshot.resetAt.timeIntervalSinceNow
+        guard snapshot.loopState == .resting, let resetAt = snapshot.resetAt else { return 60 }
+        let untilReset = resetAt.timeIntervalSinceNow
         guard untilReset > 0 else { return 60 }
         // Wake a little before the reset so the loop resumes promptly, and cap
         // the sleep so a wrong clock cannot strand it.
@@ -91,95 +117,54 @@ final class UsageStore: ObservableObject {
     private func performRefresh() async {
         generation += 1
         let token = generation
-
-        let reading = OfficialRateLimitState.read()
-        let official = reading.fresh
-        let decision = LoopFileController.decide(forcedRest: forcedRest, official: official)
-
-        // Written first and outside the estimate's failure path. These used to
-        // share a do/catch, so a wrong transcripts directory silently stopped
-        // the quota guard being maintained at all.
-        if settings.managesLoopFile, pendingLoopFileAdoption == nil {
-            do {
-                try LoopFileController.write(decision, resumeAt: official?.fiveHourResetAt)
-                loopFileError = nil
-            } catch {
-                loopFileError = describe(error)
-                Log.loop.error("loop file write failed: \(self.describe(error), privacy: .public)")
-            }
-        }
-
         let currentSettings = settings
-        var estimate: Result<ClaudeUsageRepository.Estimate, Error>
+
         // Scanning transcripts is the only expensive thing Whip does, and it
         // feeds a cost estimate rather than any decision. Once every five
         // minutes is plenty; the quota check is what needs to be prompt.
+        var estimate = lastEstimate
         let scanIsDue = lastScan.map { Date().timeIntervalSince($0) >= 300 } ?? true
-        if scanIsDue || lastEstimate == nil {
-            do {
-                let repository = ClaudeUsageRepository(settings: currentSettings)
-                let values = try await Task.detached { try repository.estimate() }.value
-                estimate = .success(values)
-                lastEstimate = values
-                lastScan = Date()
-            } catch {
-                estimate = .failure(error)
-            }
-        } else if let cached = lastEstimate {
-            estimate = .success(cached)
-        } else {
-            estimate = .failure(WhipError.transcriptsDirectoryMissing(path: currentSettings.claudeProjectsPath))
+        if scanIsDue || estimate == nil {
+            // The estimate covers the same window the quota does, when one is
+            // known, instead of an invented daily boundary.
+            let windowStart = OfficialRateLimitState.load()?.fiveHourResetAt
+                .addingTimeInterval(-ClaudeUsageRepository.windowLength)
+            let repository = ClaudeUsageRepository(settings: currentSettings, windowStart: windowStart)
+            estimate = await Task.detached {
+                do { return .success(try repository.estimate()) } catch let error as WhipError {
+                    return .failure(error)
+                } catch {
+                    return .failure(.transcriptsDirectoryMissing(path: currentSettings.claudeProjectsPath))
+                }
+            }.value
+            lastEstimate = estimate
+            lastScan = Date()
         }
 
         // A refresh that started earlier must not overwrite a newer one.
         guard token == generation, !Task.isCancelled else { return }
 
-        var next = UsageSnapshot(
-            resetAt: official?.fiveHourResetAt ?? (try? estimate.get().nextReset) ?? .now,
-            tokenLimit: currentSettings.tokenLimit
-        )
-        next.provenance = official == nil ? .localEstimate : .official
-        next.loopEnabled = !forcedRest
-        next.updatedAt = .now
-        next.officialUsagePercentage = official?.fiveHourPercentage
-        next.officialWeeklyUsagePercentage = official?.sevenDayPercentage
-        next.officialWeeklyResetAt = official?.sevenDayResetAt
-        next.quotaAge = reading.age
-        next.loopState = settings.managesLoopFile ? decision.state : .unmanaged
-        next.loopStateReason = settings.managesLoopFile
-            ? decision.reason
-            : "Whip is not managing ~/.claude/loop.md"
+        let result = engine.refresh(.init(
+            settings: currentSettings,
+            forcedRest: forcedRest,
+            estimate: estimate,
+            previousLoopState: snapshot.loopState
+        ))
 
-        switch estimate {
-        case .success(let values):
-            next.tokens = values.tokens
-            next.messages = values.messages
-            next.estimatedCostUSD = values.costUSD
-            next.burnRateTokensPerHour = values.burnRateTokensPerHour
-            next.unpricedTokens = values.unpricedTokens
-            estimateError = nil
-        case .failure(let error):
-            // Keep the loop state visible; only the estimate is missing.
-            estimateError = describe(error)
-        }
-
-        logTransition(to: next, reading: reading)
-        snapshot = next
-        publishWidgetSnapshotIfChanged(next)
-    }
-
-    private func logTransition(to next: UsageSnapshot, reading: OfficialRateLimitState.Reading) {
-        if lastPublishedState != next.loopState {
+        if result.loopStateChanged {
             Log.loop.notice("""
-                state \(self.lastPublishedState?.rawValue ?? "-", privacy: .public) \
-                -> \(next.loopState.rawValue, privacy: .public): \
-                \(next.loopStateReason, privacy: .public)
+                state -> \(result.snapshot.loopState.rawValue, privacy: .public): \
+                \(result.snapshot.loopStateReason, privacy: .public)
                 """)
-            lastPublishedState = next.loopState
         }
-        if snapshot.quotaAge != next.quotaAge {
-            Log.telemetry.info("quota reading is now \(String(describing: reading.age), privacy: .public)")
+        if snapshot.quotaAge != result.snapshot.quotaAge {
+            Log.telemetry.info("quota reading changed freshness")
         }
+
+        snapshot = result.snapshot
+        loopFileError = result.loopFileError
+        estimateError = result.estimateError
+        publishWidgetSnapshotIfChanged(result.snapshot)
     }
 
     /// WidgetKit budgets reloads; asking four times a minute forever gets them
@@ -191,12 +176,6 @@ final class UsageStore: ObservableObject {
         lastPublishedPercentage = percentage
         guard SnapshotStore.isSharingWithWidget else { return }
         WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    private func describe(_ error: Error) -> String {
-        guard let whipError = error as? WhipError else { return error.localizedDescription }
-        return [whipError.errorDescription, whipError.recoverySuggestion]
-            .compactMap { $0 }.joined(separator: " ")
     }
 
     // MARK: - Actions
@@ -214,18 +193,6 @@ final class UsageStore: ObservableObject {
     func setManagesLoopFile(_ manage: Bool) {
         var updated = settings
         updated.managesLoopFile = manage
-        saveSettings(updated)
-    }
-
-    func setTokenLimit(_ limit: Int) {
-        var updated = settings
-        updated.tokenLimit = limit
-        saveSettings(updated)
-    }
-
-    func setResetHour(_ hour: Int) {
-        var updated = settings
-        updated.resetHour = hour
         saveSettings(updated)
     }
 
@@ -251,7 +218,7 @@ final class UsageStore: ObservableObject {
                 let changed = try LoopFileController.write(decision, resumeAt: official?.fiveHourResetAt)
                 loopFileMessage = changed ? "Wrote \(LoopFileController.fileURL.path)" : "Already up to date."
             } catch {
-                loopFileMessage = describe(error)
+                loopFileMessage = UsageEngine.describe(error)
             }
             await refresh()
             try? await Task.sleep(for: .seconds(6))

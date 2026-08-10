@@ -309,13 +309,14 @@ func row(model: String, input: Int, output: Int, at timestamp: String, requestId
     return String(data: data, encoding: .utf8)!
 }
 
-func repository(_ projects: URL, resetHour: Int = 3, at instant: Date) -> ClaudeUsageRepository {
+func repository(_ projects: URL, at instant: Date, windowStart: Date? = nil) -> ClaudeUsageRepository {
     var settings = MonitorSettings.defaults
     settings.claudeProjectsPath = projects.path
-    settings.resetHour = resetHour
-    var utc = Calendar(identifier: .gregorian)
-    utc.timeZone = TimeZone(identifier: "UTC")!
-    return ClaudeUsageRepository(settings: settings, calendar: utc, now: { instant })
+    return ClaudeUsageRepository(
+        settings: settings,
+        windowStart: windowStart ?? instant.addingTimeInterval(-ClaudeUsageRepository.windowLength),
+        now: { instant }
+    )
 }
 
 let scanInstant = ISO8601DateFormatter().date(from: "2026-08-10T12:00:00Z")!
@@ -380,25 +381,28 @@ withTemporaryDirectory("missing transcripts directory") { root in
 
 section("Estimate window")
 
-withTemporaryDirectory("window boundaries") { root in
+withTemporaryDirectory("window follows the real quota") { root in
     let projects = root.appendingPathComponent("projects")
     try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-    let repo = repository(projects, resetHour: 3, at: scanInstant)
-    let next = repo.nextReset()
-    let previous = repo.mostRecentReset()
-    check(next > scanInstant, "the next reset is in the future")
-    check(previous <= scanInstant, "the most recent reset is in the past")
-    check(next.timeIntervalSince(previous) <= 86_400 + 3600,
-          "the window is about a day, allowing for a DST shift")
-}
+    // Inside the 5-hour window, and well outside it.
+    try [
+        row(model: "claude-sonnet-4-5", input: 10, output: 0, at: "2026-08-10T11:00:00Z", requestId: "in"),
+        row(model: "claude-sonnet-4-5", input: 999, output: 0, at: "2026-08-10T05:00:00Z", requestId: "out"),
+    ].joined(separator: "\n")
+        .write(to: projects.appendingPathComponent("s.jsonl"), atomically: true, encoding: .utf8)
 
-// An out-of-range reset hour used to reach Calendar.date(from:)! and crash the
-// app on every refresh, with no UI to correct it.
-for hour in [-5, 0, 23, 99, Int.min, Int.max] {
-    var settings = MonitorSettings.defaults
-    settings.resetHour = hour
-    check(MonitorSettings.resetHourRange.contains(settings.resetHour),
-          "resetHour \(hour) is clamped into range")
+    let rolling = try repository(projects, at: scanInstant).estimate()
+    equal(rolling.tokens, 10, "the default window is the last five hours")
+
+    // A known reset pins the window to the same period the quota covers.
+    let reset = scanInstant.addingTimeInterval(1800)
+    let pinned = try repository(
+        projects, at: scanInstant,
+        windowStart: reset.addingTimeInterval(-ClaudeUsageRepository.windowLength)
+    ).estimate()
+    equal(pinned.tokens, 10, "a pinned window covers the same rows")
+    equal(pinned.windowStart, reset.addingTimeInterval(-ClaudeUsageRepository.windowLength),
+          "the window start is the one supplied, not an invented hour")
 }
 
 // MARK: - Settings
@@ -409,9 +413,8 @@ func decodeSettings(_ json: String) -> MonitorSettings? {
     try? JSONDecoder().decode(MonitorSettings.self, from: Data(json.utf8))
 }
 
-if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","tokenLimit":5,"resetHour":4,"pricing":{},"managesLoopFile":false}"#) {
+if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","pricing":{},"managesLoopFile":false}"#) {
     equal(decoded.claudeProjectsPath, "/tmp/x", "round-trips the transcripts path")
-    equal(decoded.tokenLimit, 5, "round-trips the token limit")
     equal(decoded.managesLoopFile, false, "round-trips the manage flag")
 } else {
     fail("complete settings should decode")
@@ -419,20 +422,13 @@ if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","tokenLimit":5,
 
 if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/keepme"}"#) {
     equal(decoded.claudeProjectsPath, "/tmp/keepme", "a missing key does not discard the keys present")
-    equal(decoded.tokenLimit, MonitorSettings.defaults.tokenLimit, "missing fields fall back individually")
     equal(decoded.managesLoopFile, true, "managing the loop file defaults on")
+    check(!decoded.pricing.isEmpty, "missing fields fall back individually")
 } else {
     fail("partial settings should still decode")
 }
 
-if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","resetHour":99,"tokenLimit":-4}"#) {
-    equal(decoded.resetHour, 23, "an out-of-range reset hour is clamped at decode")
-    check(decoded.tokenLimit >= 1, "a negative token limit is clamped at decode")
-} else {
-    fail("out-of-range settings should decode and clamp")
-}
-
-if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","projectPath":"/old","projectPaths":["/a"]}"#) {
+if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","projectPath":"/old","tokenLimit":5,"resetHour":9}"#) {
     equal(decoded.claudeProjectsPath, "/tmp/x", "keys from removed features are ignored, not fatal")
 } else {
     fail("settings with obsolete keys should decode")
@@ -440,7 +436,8 @@ if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","projectPath":"
 
 if let encoded = try? JSONEncoder().encode(MonitorSettings.defaults),
    let text = String(data: encoded, encoding: .utf8) {
-    check(!text.contains("projectPath"), "encoding does not reintroduce removed keys")
+    check(!text.contains("projectPath") && !text.contains("tokenLimit") && !text.contains("resetHour"),
+          "encoding does not reintroduce removed keys")
 } else {
     fail("defaults should encode")
 }
@@ -464,19 +461,17 @@ equal(overlapping.price(forModel: "claude-sonnet-4-5-20250929")?.inputPerMillion
 
 section("UsageSnapshot")
 
-var snapshot = UsageSnapshot(resetAt: now, tokenLimit: 1000)
+var snapshot = UsageSnapshot()
 snapshot.tokens = 250
 
 // The reported flapping: a stale reading fell back to the local estimate,
 // which counts every token in the window against an arbitrary reference and so
 // clamps to 100% on any normal day. The two must never share a display.
 check(snapshot.quotaFraction == nil, "no quota fraction without a live official reading")
-equal(snapshot.estimateFraction, 0.25, "the local estimate keeps its own scale")
 snapshot.tokens = 65_318_476
-snapshot.tokenLimit = 88_000
 check(snapshot.quotaFraction == nil,
-      "a huge local estimate still yields no quota fraction — this was the 96%/100% flap")
-equal(snapshot.estimateFraction, 1, "the estimate itself still clamps for its own gauge")
+      "a huge token count still yields no quota fraction — this was the 96%/100% flap")
+check(snapshot.resetAt == nil, "and no invented reset time — this was the jumping reset")
 
 snapshot.officialUsagePercentage = 91
 equal(snapshot.quotaFraction, 0.91, "an official percentage is converted from 0-100 to 0-1")
@@ -485,8 +480,6 @@ equal(snapshot.quotaFraction, 1, "an over-100 percentage clamps to full")
 snapshot.officialUsagePercentage = -5
 equal(snapshot.quotaFraction, 0, "a negative percentage clamps to empty")
 snapshot.officialUsagePercentage = nil
-snapshot.tokenLimit = 0
-equal(snapshot.estimateFraction, 0, "a zero token limit does not divide by zero")
 
 // Resting shows when work resumes; a percentage is not actionable there.
 snapshot.officialUsagePercentage = 100
@@ -522,11 +515,100 @@ equal(UsageSnapshot.QuotaAge.elapsed(since: now.addingTimeInterval(-23 * 3600), 
 equal(UsageSnapshot.QuotaAge.elapsed(since: now.addingTimeInterval(-47 * 3600), now: now), "2d",
       "days are rounded, not truncated")
 
+// MARK: - Refresh orchestration
+
+section("UsageEngine")
+
+func engineSettings(_ home: URL, manages: Bool = true) -> MonitorSettings {
+    var settings = MonitorSettings.defaults
+    settings.managesLoopFile = manages
+    settings.claudeProjectsPath = home.appendingPathComponent("projects").path
+    return settings
+}
+
+withTemporaryDirectory("engine writes the loop file") { home in
+    try writeTelemetry(home, percentage: 20, resetAt: ahead, capturedAt: now)
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: false, estimate: nil, previousLoopState: nil))
+
+    equal(result.snapshot.loopState, .active, "a live low reading yields the working state")
+    equal(result.snapshot.provenance, .official, "a live reading is reported as official")
+    equal(result.quotaFractionIsSet, true, "a live reading produces a quota fraction")
+    check(result.loopFileError == nil, "no loop-file error on the happy path")
+    check(result.loopStateChanged, "the first refresh counts as a state change")
+
+    let written = try String(contentsOf: LoopFileController.loopFileURL(home: home), encoding: .utf8)
+    check(written.contains("# Autonomous work loop"), "the engine wrote the active template")
+}
+
+withTemporaryDirectory("engine rests on a spent window") { home in
+    try writeTelemetry(home, percentage: 93, resetAt: ahead, capturedAt: now)
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: false, estimate: nil, previousLoopState: .active))
+
+    equal(result.snapshot.loopState, .resting, "a spent window rests")
+    check(result.loopStateChanged, "the transition from active is reported")
+    let written = try String(contentsOf: LoopFileController.loopFileURL(home: home), encoding: .utf8)
+    check(written.contains("Stop this tick immediately"), "the engine wrote the resting template")
+}
+
+withTemporaryDirectory("engine honours forced rest") { home in
+    try writeTelemetry(home, percentage: 5, resetAt: ahead, capturedAt: now)
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: true, estimate: nil, previousLoopState: nil))
+    equal(result.snapshot.loopState, .resting, "forced rest wins over plentiful quota")
+    equal(result.snapshot.loopEnabled, false, "the switch position is reflected")
+}
+
+withTemporaryDirectory("engine leaves the file alone when unmanaged") { home in
+    try writeTelemetry(home, percentage: 93, resetAt: ahead, capturedAt: now)
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home, manages: false), forcedRest: false,
+        estimate: nil, previousLoopState: nil))
+    equal(result.snapshot.loopState, .unmanaged, "an unmanaged file reports as such")
+    check(!FileManager.default.fileExists(atPath: LoopFileController.loopFileURL(home: home).path),
+          "nothing is written when management is off")
+}
+
+withTemporaryDirectory("engine keeps the loop working when the estimate fails") { home in
+    // The loop guard must not depend on the transcript scan succeeding — that
+    // coupling once meant a wrong transcripts folder silently disabled it.
+    try writeTelemetry(home, percentage: 93, resetAt: ahead, capturedAt: now)
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: false,
+        estimate: .failure(.transcriptsDirectoryMissing(path: "/nope")),
+        previousLoopState: nil))
+
+    equal(result.snapshot.loopState, .resting, "the decision is unaffected by a failed scan")
+    check(result.estimateError != nil, "the estimate failure is reported separately")
+    check(result.loopFileError == nil, "the loop file was still written")
+    check(FileManager.default.fileExists(atPath: LoopFileController.loopFileURL(home: home).path),
+          "the loop file exists despite the estimate failing")
+}
+
+withTemporaryDirectory("engine reports a stale reading without acting on it") { home in
+    try writeTelemetry(home, percentage: 96, resetAt: ahead, capturedAt: now.addingTimeInterval(-7 * 3600))
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: false, estimate: nil, previousLoopState: nil))
+
+    equal(result.snapshot.loopState, .active, "stale telemetry keeps working")
+    equal(result.quotaFractionIsSet, false,
+          "a stale reading produces no quota fraction — the 96%/100% flap")
+    equal(result.snapshot.provenance, .localEstimate, "provenance says it is not official")
+    check(result.snapshot.quotaAge.caption(now: now)?.contains("7h") == true, "the age is reported")
+}
+
 // MARK: - Result
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 102
+let expectedChecks = 112
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

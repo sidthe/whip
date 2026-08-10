@@ -5,54 +5,27 @@ struct MonitorSettings: Codable, Equatable, Sendable {
     /// Whether Whip writes `~/.claude/loop.md`. Off leaves whatever is there
     /// untouched, for anyone who would rather manage it by hand.
     var managesLoopFile: Bool
-    /// Reference figure for the local estimate when no official quota is
-    /// available. Not a real quota — see `UsageSnapshot.provenance`.
-    var tokenLimit: Int {
-        get { storedTokenLimit }
-        set { storedTokenLimit = newValue.clamped(to: Self.tokenLimitRange) }
-    }
-    /// Hour of the local day the estimate's window rolls over, 0...23.
-    ///
-    /// Clamped on every assignment, not just at decode. An out-of-range hour
-    /// used to reach `Calendar.date(from:)!` and crash the app on every
-    /// refresh, with no way to correct it from the UI.
-    var resetHour: Int {
-        get { storedResetHour }
-        set { storedResetHour = newValue.clamped(to: Self.resetHourRange) }
-    }
-
-    private var storedTokenLimit: Int
-    private var storedResetHour: Int
     var pricing: [String: ModelPrice]
 
-    static let resetHourRange = 0...23
-    static let tokenLimitRange = 1...100_000_000
-
     private enum CodingKeys: String, CodingKey {
-        case claudeProjectsPath, managesLoopFile, tokenLimit, resetHour, pricing
+        case claudeProjectsPath, managesLoopFile, pricing
     }
 
     init(
         claudeProjectsPath: String,
         managesLoopFile: Bool,
-        tokenLimit: Int,
-        resetHour: Int,
         pricing: [String: ModelPrice]
     ) {
         self.claudeProjectsPath = claudeProjectsPath
         self.managesLoopFile = managesLoopFile
-        self.storedTokenLimit = tokenLimit.clamped(to: MonitorSettings.tokenLimitRange)
-        self.storedResetHour = resetHour.clamped(to: MonitorSettings.resetHourRange)
         self.pricing = pricing
     }
 
-    /// Every field falls back individually, and the numeric fields are clamped.
+    /// Every field falls back individually.
     ///
     /// Decoding used to be all-or-nothing: one renamed or missing key threw,
     /// `load()` swallowed it, and every setting silently reverted to its
-    /// default. And an out-of-range `resetHour` from a hand-edited file used to
-    /// reach `Calendar.date(from:)!` and crash the app on every refresh, with
-    /// no way to fix it from the UI.
+    /// default.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = MonitorSettings.defaults
@@ -60,22 +33,15 @@ struct MonitorSettings: Codable, Equatable, Sendable {
             ((try? container.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? `default`
         }
         claudeProjectsPath = value(.claudeProjectsPath, fallback.claudeProjectsPath)
-        storedTokenLimit = value(.tokenLimit, fallback.tokenLimit)
-            .clamped(to: MonitorSettings.tokenLimitRange)
-        storedResetHour = value(.resetHour, fallback.resetHour)
-            .clamped(to: MonitorSettings.resetHourRange)
         pricing = value(.pricing, fallback.pricing)
         managesLoopFile = value(.managesLoopFile, true)
     }
 
-    /// Explicit because `tokenLimit` and `resetHour` are computed accessors
-    /// over clamped storage, so nothing can be synthesised.
+    /// Explicit because `init(from:)` is custom.
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(claudeProjectsPath, forKey: .claudeProjectsPath)
         try container.encode(managesLoopFile, forKey: .managesLoopFile)
-        try container.encode(tokenLimit, forKey: .tokenLimit)
-        try container.encode(resetHour, forKey: .resetHour)
         try container.encode(pricing, forKey: .pricing)
     }
 
@@ -83,8 +49,6 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         claudeProjectsPath: FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/projects").path,
         managesLoopFile: true,
-        tokenLimit: 88_000,
-        resetHour: 3,
         // Deliberately local estimates. Keep pricing editable.
         pricing: [
             "claude-opus": ModelPrice(inputPerMillion: 15, outputPerMillion: 75,
@@ -150,8 +114,4 @@ struct MonitorSettings: Codable, Equatable, Sendable {
     }
 }
 
-extension Comparable {
-    func clamped(to range: ClosedRange<Self>) -> Self {
-        min(max(self, range.lowerBound), range.upperBound)
-    }
-}
+

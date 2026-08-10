@@ -100,13 +100,12 @@ struct UsagePopoverView: View {
             if let percentage = store.snapshot.officialWeeklyUsagePercentage {
                 MetricRow("Weekly quota", "\(Int(percentage))% used", "calendar")
             }
-            MetricRow(
-                store.snapshot.provenance == .official ? "Local token traffic" : "Tokens",
-                tokenValue, "text.word.spacing"
-            )
+            MetricRow("Tokens this window", store.snapshot.tokens.formatted(), "text.word.spacing")
             MetricRow("Messages", store.snapshot.messages.formatted(), "bubble.left.and.bubble.right")
             MetricRow("Estimated cost", store.snapshot.estimatedCostUSD.formatted(.currency(code: "USD")), "dollarsign.circle")
-            MetricRow("Resets", store.snapshot.resetAt.formatted(date: .omitted, time: .shortened), "timer")
+            MetricRow("Resets",
+                      store.snapshot.resetAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "—",
+                      "timer")
         }
     }
 
@@ -127,12 +126,6 @@ struct UsagePopoverView: View {
 
     private var problems: [String] {
         [store.loopFileError, store.estimateError].compactMap { $0 }
-    }
-
-    private var tokenValue: String {
-        let tokens = store.snapshot.tokens.formatted()
-        if store.snapshot.provenance == .official { return tokens }
-        return "\(tokens) / \(store.snapshot.tokenLimit.formatted())"
     }
 
     private var footer: some View {

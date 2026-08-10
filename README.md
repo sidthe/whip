@@ -66,6 +66,10 @@ file tells Claude to stop the tick immediately and call no tools.
 Same mark, two states, one glance — in the menu bar, in the widget, and in the
 loop file itself.
 
+<p align="center">
+  <img src="docs/assets/screenshot-popover.png" alt="Whip's menu-bar popover showing quota and loop state" width="330">
+</p>
+
 ## Getting started
 
 **Requirements** — macOS 13+, [Xcode](https://developer.apple.com/xcode/) 16.3+ to

@@ -10,6 +10,7 @@ import AppKit
 /// sections, and help popovers for the detail.
 struct SettingsView: View {
     @EnvironmentObject private var store: UsageStore
+    @StateObject private var launchAtLogin = LaunchAtLogin()
 
     var body: some View {
         Form {
@@ -18,7 +19,8 @@ struct SettingsView: View {
             estimateSection
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 560)
+        .frame(width: 520, height: 600)
+        .onAppear { launchAtLogin.refresh() }
     }
 
     // MARK: - Loop
@@ -39,6 +41,19 @@ struct SettingsView: View {
                 Spacer()
             }
             .padding(.vertical, 2)
+
+            Toggle("Start Whip at login", isOn: Binding(
+                get: { launchAtLogin.isEnabled },
+                set: { launchAtLogin.set($0) }
+            ))
+            .help("""
+                While Whip is not running nothing maintains the loop file, so a                 loop left resting has nothing to switch it back when the quota                 returns.
+                """)
+            if let failure = launchAtLogin.failure {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Toggle("Manage the loop file", isOn: Binding(
                 get: { store.settings.managesLoopFile },
@@ -94,8 +109,10 @@ struct SettingsView: View {
         Section {
             if let percentage = store.snapshot.officialUsagePercentage {
                 LabeledContent("5-hour") {
-                    Text("\(Int(percentage))% · resets \(store.snapshot.resetAt.formatted(date: .omitted, time: .shortened))")
-                        .monospacedDigit()
+                    Text(store.snapshot.resetAt.map {
+                        "\(Int(percentage))% · resets \($0.formatted(date: .omitted, time: .shortened))"
+                    } ?? "\(Int(percentage))%")
+                    .monospacedDigit()
                 }
                 if let weekly = store.snapshot.officialWeeklyUsagePercentage {
                     LabeledContent("Weekly") {
@@ -135,26 +152,6 @@ struct SettingsView: View {
                     Button("Choose…") { chooseTranscriptsFolder() }
                 }
             }
-            LabeledContent("Reference limit") {
-                TextField("", value: Binding(
-                    get: { store.settings.tokenLimit },
-                    set: { store.setTokenLimit($0) }
-                ), format: .number)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 110)
-            }
-            LabeledContent("Window resets at") {
-                Picker("", selection: Binding(
-                    get: { store.settings.resetHour },
-                    set: { store.setResetHour($0) }
-                )) {
-                    ForEach(0..<24, id: \.self) { hour in
-                        Text(String(format: "%02d:00", hour)).tag(hour)
-                    }
-                }
-                .labelsHidden().frame(width: 110)
-            }
-
             if store.snapshot.unpricedTokens > 0 {
                 Label(
                     "\(store.snapshot.unpricedTokens.formatted()) tokens came from models with no price set, so the cost is an undercount.",
@@ -171,7 +168,7 @@ struct SettingsView: View {
         } header: {
             Text("Cost estimate")
         } footer: {
-            Text("Read locally from Claude Code's transcripts. Affects nothing but the cost figure — never the loop. Nothing leaves this machine.")
+            Text("Read locally from Claude Code's transcripts, over the same 5-hour window as the quota. Affects nothing but the cost figure — never the loop. Nothing leaves this machine.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
