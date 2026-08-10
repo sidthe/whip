@@ -1,0 +1,97 @@
+# Troubleshooting
+
+## The quota says "Last seen 7h ago" and won't update
+
+Working as intended, and the message is the diagnosis: the statusline bridge
+only runs while a Claude Code session is alive. Between sessions the file
+freezes and Whip refuses to present the frozen number as current.
+
+Send one Claude message. The figure refreshes within seconds.
+
+If it never refreshes while Claude *is* running:
+
+```bash
+# 1. Is the bridge wired up?
+jq '.statusLine' ~/.claude/settings.json
+
+# 2. Is settings.json valid at all? Invalid JSON makes Claude Code silently
+#    ignore the entire file — including your hooks.
+jq -e . ~/.claude/settings.json >/dev/null && echo valid || echo INVALID
+
+# 3. Is the bridge executable and does jq exist?
+test -x ~/.claude/whip-statusline.sh && echo executable || echo "not executable"
+command -v jq >/dev/null && echo "jq present" || echo "jq MISSING — brew install jq"
+
+# 4. Does the bridge work when fed a payload by hand?
+echo '{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":9999999999}}}' \
+  | ~/.claude/whip-statusline.sh
+```
+
+That last command should print `5h: 42%` and write `~/.claude/whip-rate-limits.json`.
+
+## The loop file isn't changing
+
+```bash
+head -6 ~/.claude/loop.md              # what does it currently say?
+log show --last 1h --predicate 'subsystem == "com.arcea.Whip"' --info
+```
+
+Then check, in order:
+
+- **Is Whip running?** It is a menu-bar app with no Dock icon. Look for the mark
+  in the menu bar. If it is not running, nothing maintains the file.
+- **Is management switched off?** Settings → *Manage `~/.claude/loop.md`*.
+- **Does the repository have its own file?** Claude Code reads
+  `<cwd>/.claude/loop.md` first and only falls back to the global one. A
+  project-level file silently wins.
+- **Is the file writable?** `ls -l ~/.claude/loop.md`.
+
+## Claude keeps working after I paused it
+
+A tick already in flight cannot be interrupted by changing a file — it finishes.
+The pause applies from the *next* tick.
+
+If it persists beyond one tick, check that the loop is reading the file you
+think it is (the project-level override above).
+
+## Whip rested the loop and never woke it up
+
+If Whip is quit or the Mac reboots while the file says resting, nothing is left
+to rewrite it. The resting file therefore tells Claude to ignore it once the
+stated reset time has passed, so a loop recovers on its own — but the app should
+be running for the quota to be tracked at all.
+
+Enable **Launch at login** in Settings.
+
+## "Whip would like to access data from other apps"
+
+You are building with an App Group configured. Reaching into
+`~/Library/Group Containers` trips that macOS prompt, and it reappears whenever
+the code signature changes — every build, in development.
+
+Whip ships with the group empty for exactly this reason. If you set
+`WHIP_APP_GROUP` in `project.yml`, expect the prompt; leave it empty and the
+widget shows a placeholder instead. See [configuration](configuration.md).
+
+## The widget shows nothing
+
+Without an App Group the widget cannot read the app's data — a sandboxed
+extension has its own container. That is the default. See
+[configuration](configuration.md) to enable it.
+
+## The build fails with "future Xcode project file format"
+
+Your Xcode is older than the project format XcodeGen emits. Install Xcode 16.3
+or newer and point the command line tools at it:
+
+```bash
+sudo xcode-select -s /Applications/Xcode.app
+```
+
+## Resetting everything
+
+```bash
+./scripts/uninstall.sh    # app, bridge, setting, state, loop file
+```
+
+`~/.claude/projects` and your repositories are never touched.

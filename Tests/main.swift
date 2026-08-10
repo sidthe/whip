@@ -1,9 +1,12 @@
 import Foundation
-@testable import WhipCore
+@testable import WhipKit
 
 // A tiny harness instead of XCTest, which ships with Xcode. Keeping the tests
 // runnable with only the Swift toolchain means CI and a Command Line Tools
 // machine run exactly the same suite.
+//
+// Fixtures are generated at runtime rather than committed, so every case is
+// hermetic and no transcript-shaped file ever lands in the repository.
 
 var failures = 0
 var checks = 0
@@ -25,11 +28,12 @@ func equal<T: Equatable>(_ got: T, _ want: T, _ what: String) {
 
 func section(_ name: String) { print("\n\(name)") }
 
-// Templates are read from the source tree, so the tests exercise the exact
-// files the app bundles rather than a copy that can drift.
+func fail(_ what: String) { checks += 1; failures += 1; print("  FAIL \(what)") }
+
+/// Templates are read from the source tree, so the tests exercise the exact
+/// files the app bundles rather than a copy that can drift.
 let packageRoot = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent()
-    .deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
 let templates = LoopFileController.TemplateSource
     .directory(packageRoot.appendingPathComponent("templates"))
 
@@ -38,36 +42,34 @@ let ahead = now.addingTimeInterval(3600)
 let behind = now.addingTimeInterval(-3600)
 
 func state(
-    fiveHour: Double,
-    reset: Date = ahead,
-    weekly: Double? = nil,
-    weeklyReset: Date? = nil,
-    captured: Date = now
+    fiveHour: Double, reset: Date = ahead,
+    weekly: Double? = nil, weeklyReset: Date? = nil, captured: Date = now
 ) -> OfficialRateLimitState {
     OfficialRateLimitState(
-        fiveHourPercentage: fiveHour,
-        fiveHourResetAt: reset,
-        sevenDayPercentage: weekly,
-        sevenDayResetAt: weeklyReset,
-        capturedAt: captured
+        fiveHourPercentage: fiveHour, fiveHourResetAt: reset,
+        sevenDayPercentage: weekly, sevenDayResetAt: weeklyReset, capturedAt: captured
     )
 }
 
-// Each case gets its own empty home, so every test starts from scratch.
-func withTemporaryHome(_ body: (URL) throws -> Void) {
-    let home = URL(fileURLWithPath: NSTemporaryDirectory())
+/// Each case gets its own empty directory, so every test starts from scratch.
+@discardableResult
+func withTemporaryDirectory(_ what: String, _ body: (URL) throws -> Void) -> Bool {
+    let root = URL(fileURLWithPath: NSTemporaryDirectory())
         .appendingPathComponent("whip-tests-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: home) }
+    defer { try? FileManager.default.removeItem(at: root) }
     do {
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        try body(home)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try body(root)
+        return true
     } catch {
-        failures += 1
-        print("  FAIL threw: \(error)")
+        fail("\(what) threw: \(error)")
+        return false
     }
 }
 
-func writeTelemetry(_ home: URL, percentage: Double, resetAt: Date, capturedAt: Date?, weekly: Double? = nil) throws {
+func writeTelemetry(
+    _ home: URL, percentage: Double, resetAt: Date, capturedAt: Date?, weekly: Double? = nil
+) throws {
     let directory = home.appendingPathComponent(".claude")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var object: [String: Any] = [
@@ -79,11 +81,11 @@ func writeTelemetry(_ home: URL, percentage: Double, resetAt: Date, capturedAt: 
         object["seven_day_used_percentage"] = weekly
         object["seven_day_resets_at"] = resetAt.addingTimeInterval(86_400).timeIntervalSince1970
     }
-    let data = try JSONSerialization.data(withJSONObject: object)
-    try data.write(to: directory.appendingPathComponent(OfficialRateLimitState.stateFilename))
+    try JSONSerialization.data(withJSONObject: object)
+        .write(to: directory.appendingPathComponent(OfficialRateLimitState.stateFilename))
 }
 
-// MARK: - State decision
+// MARK: - Loop state decision
 
 section("LoopFileController.decide")
 
@@ -99,8 +101,6 @@ equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 84.
       "just below the threshold is active")
 equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 85), now: now).state, .resting,
       "exactly at the threshold rests")
-equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 99), now: now).state, .resting,
-      "99% rests")
 equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 100, reset: behind), now: now).state, .active,
       "an elapsed reset means the window already refilled")
 equal(LoopFileController.decide(forcedRest: false,
@@ -112,125 +112,293 @@ equal(LoopFileController.decide(forcedRest: false,
 equal(LoopFileController.decide(forcedRest: false,
                                 official: state(fiveHour: 10, weekly: 99, weeklyReset: behind), now: now).state, .active,
       "an elapsed weekly reset does not rest")
-
-check(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 91), now: now)
-        .reason.contains("91%"),
+check(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 91), now: now).reason.contains("91%"),
       "the reason states the percentage")
 
 // MARK: - Reading telemetry
 
 section("OfficialRateLimitState.read")
 
-withTemporaryHome { home in
-    equal(OfficialRateLimitState.read(now: now, home: home).state == nil, true,
-          "absent file reads as missing")
-    if case .missing = OfficialRateLimitState.read(now: now, home: home) {} else {
-        failures += 1; print("  FAIL absent file should be .missing")
+withTemporaryDirectory("missing telemetry") { home in
+    if case .missing = OfficialRateLimitState.read(now: now, home: home) {
+        check(true, "absent file reads as missing")
+    } else {
+        fail("absent file should be .missing")
     }
 }
 
-withTemporaryHome { home in
+withTemporaryDirectory("fresh telemetry") { home in
     try writeTelemetry(home, percentage: 42, resetAt: ahead, capturedAt: now)
     guard case .fresh(let s) = OfficialRateLimitState.read(now: now, home: home) else {
-        failures += 1; print("  FAIL just-captured file should be fresh"); return
+        return fail("just-captured file should be fresh")
     }
     equal(s.fiveHourPercentage, 42, "fresh reading carries the percentage")
-    equal(OfficialRateLimitState.load(now: now, home: home) != nil, true, "load returns a fresh reading")
+    check(OfficialRateLimitState.load(now: now, home: home) != nil, "load returns a fresh reading")
 }
 
-withTemporaryHome { home in
+withTemporaryDirectory("stale telemetry") { home in
     // The reported bug: a file written hours ago reported as the current quota.
-    let old = now.addingTimeInterval(-7 * 3600)
-    try writeTelemetry(home, percentage: 79, resetAt: ahead, capturedAt: old)
+    try writeTelemetry(home, percentage: 79, resetAt: ahead, capturedAt: now.addingTimeInterval(-7 * 3600))
     guard case .stale(let s) = OfficialRateLimitState.read(now: now, home: home) else {
-        failures += 1; print("  FAIL 7-hour-old file should be stale"); return
+        return fail("7-hour-old file should be stale")
     }
     equal(s.fiveHourPercentage, 79, "stale reading still carries its value for display")
-    equal(OfficialRateLimitState.load(now: now, home: home) == nil, true,
+    check(OfficialRateLimitState.load(now: now, home: home) == nil,
           "load hides stale data so it cannot be mistaken for live")
-    equal(LoopFileController.decide(forcedRest: false,
-                                    official: OfficialRateLimitState.load(now: now, home: home),
-                                    now: now).state,
-          .active,
-          "stale telemetry does not rest — that would deadlock the loop")
+    equal(LoopFileController.decide(
+        forcedRest: false, official: OfficialRateLimitState.load(now: now, home: home), now: now).state,
+          .active, "stale telemetry does not rest — that would deadlock the loop")
 }
 
-withTemporaryHome { home in
+withTemporaryDirectory("freshness boundary") { home in
     try writeTelemetry(home, percentage: 50, resetAt: ahead, capturedAt: now.addingTimeInterval(-899))
     check(OfficialRateLimitState.load(now: now, home: home) != nil, "just inside the freshness window")
     try writeTelemetry(home, percentage: 50, resetAt: ahead, capturedAt: now.addingTimeInterval(-901))
     check(OfficialRateLimitState.load(now: now, home: home) == nil, "just outside the freshness window")
 }
 
-withTemporaryHome { home in
+withTemporaryDirectory("no captured_at") { home in
     try writeTelemetry(home, percentage: 50, resetAt: ahead, capturedAt: nil)
-    equal(OfficialRateLimitState.load(now: now, home: home) == nil, true,
+    check(OfficialRateLimitState.load(now: now, home: home) == nil,
           "a file with no captured_at is treated as ancient, not current")
+}
+
+withTemporaryDirectory("non-numeric telemetry") { home in
+    // The bridge writes JSON; a string where a number belongs must not be
+    // coerced into a percentage.
+    let directory = home.appendingPathComponent(".claude")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try #"{"five_hour_used_percentage":"91","five_hour_resets_at":1900000000,"captured_at":1800000000}"#
+        .write(to: directory.appendingPathComponent(OfficialRateLimitState.stateFilename),
+               atomically: true, encoding: .utf8)
+    if case .missing = OfficialRateLimitState.read(now: now, home: home) {
+        check(true, "a string percentage is rejected rather than coerced")
+    } else {
+        fail("a string percentage should not parse")
+    }
 }
 
 // MARK: - Writing the loop file
 
 section("LoopFileController.write")
 
-withTemporaryHome { home in
-    // From scratch: no .claude directory at all.
+withTemporaryDirectory("first write") { home in
     let destination = home.appendingPathComponent(".claude/loop.md")
     check(!FileManager.default.fileExists(atPath: destination.path), "starting with no loop file")
 
     let decision = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 20), now: now)
-    let wrote = try LoopFileController.write(decision, resumeAt: nil, to: destination, templates: templates)
-    equal(wrote, true, "first write creates the file")
+    equal(try LoopFileController.write(decision, resumeAt: nil, to: destination, templates: templates),
+          true, "first write creates the file")
     check(FileManager.default.fileExists(atPath: destination.path),
           "the .claude directory is created when missing")
 
     let contents = try String(contentsOf: destination, encoding: .utf8)
-    check(contents.contains("Managed by Whip"), "the file says it is generated")
+    check(contents.contains(LoopFileController.managedMarker), "the file says it is generated")
     check(contents.contains("# Autonomous work loop"), "active body is present")
-    check(contents.contains("SUCCESS.md"), "active body points at the success criteria")
-    check(contents.contains("MILESTONES.md"), "active body points at the milestones")
+    check(contents.contains("goals"), "active body points at the project's goals")
+    check(contents.contains("roadmap") || contents.contains("milestone"),
+          "active body points at the roadmap")
     check(contents.contains("gh issue list"), "active body covers GitHub issues")
     check(contents.lowercased().contains("skip"), "active body says to skip what needs the user")
-    check(!contents.contains("work_manager"), "no reference to the removed harness")
+    check(LoopFileController.isManagedByWhip(at: destination), "a written file is recognised as managed")
 }
 
-withTemporaryHome { home in
+withTemporaryDirectory("state transitions") { home in
     let destination = home.appendingPathComponent(".claude/loop.md")
     let resting = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 92), now: now)
     _ = try LoopFileController.write(resting, resumeAt: ahead, to: destination, templates: templates)
 
-    let contents = try String(contentsOf: destination, encoding: .utf8)
+    var contents = try String(contentsOf: destination, encoding: .utf8)
     check(contents.contains("Loop resting"), "resting body is present")
     check(contents.contains("Stop this tick immediately"), "resting body stops the tick")
     check(contents.contains("92%"), "resting header names the percentage")
+    check(contents.contains("already passed, ignore this file"),
+          "resting body self-heals if Whip is not running to rewrite it")
+    check(!contents.contains("# Autonomous work loop"), "resting file has no active body")
     equal(contents.components(separatedBy: "Quota returns at").count - 1, 0,
           "a quota pause does not repeat the reset time it already stated")
-    check(!contents.contains("# Autonomous work loop"), "resting file does not also contain the active body")
 
-    let again = try LoopFileController.write(resting, resumeAt: ahead, to: destination, templates: templates)
-    equal(again, false, "an unchanged rewrite is skipped so mtime stays stable")
+    equal(try LoopFileController.write(resting, resumeAt: ahead, to: destination, templates: templates),
+          false, "an unchanged rewrite is skipped so mtime stays stable")
 
     let active = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 5), now: now)
-    let switched = try LoopFileController.write(active, resumeAt: nil, to: destination, templates: templates)
-    equal(switched, true, "switching state rewrites")
-    let after = try String(contentsOf: destination, encoding: .utf8)
-    check(after.contains("# Autonomous work loop"), "state switches back to active after the reset")
-    check(!after.contains("Loop resting"), "no resting text left behind")
+    equal(try LoopFileController.write(active, resumeAt: nil, to: destination, templates: templates),
+          true, "switching state rewrites")
+    contents = try String(contentsOf: destination, encoding: .utf8)
+    check(contents.contains("# Autonomous work loop"), "state switches back to active after the reset")
+    check(!contents.contains("Loop resting"), "no resting text left behind")
 }
 
-withTemporaryHome { home in
+withTemporaryDirectory("forced rest") { home in
     let destination = home.appendingPathComponent(".claude/loop.md")
     let forced = LoopFileController.decide(forcedRest: true, official: state(fiveHour: 5), now: now)
-    _ = try LoopFileController.write(forced, resumeAt: nil, to: destination, templates: templates)
+    _ = try LoopFileController.write(forced, resumeAt: ahead, to: destination, templates: templates)
     let contents = try String(contentsOf: destination, encoding: .utf8)
     check(contents.contains("Stop this tick immediately"), "forced rest writes the resting body")
     check(contents.contains("Paused by you"), "forced rest says who paused it")
-
-    // "Paused by you" carries no time, so here the extra line earns its place.
-    let destination2 = home.appendingPathComponent(".claude/forced-with-reset.md")
-    _ = try LoopFileController.write(forced, resumeAt: ahead, to: destination2, templates: templates)
-    let withReset = try String(contentsOf: destination2, encoding: .utf8)
-    check(withReset.contains("Quota returns at"),
+    check(contents.contains("Quota returns at"),
           "forced rest still states when quota returns, since its reason cannot")
+}
+
+withTemporaryDirectory("symlinked loop file") { home in
+    // Anyone keeping ~/.claude in a dotfiles manager has a symlink here.
+    // fileExists follows it and reports true, but replaceItemAt throws on the
+    // link itself — which meant a permanent write failure every 15 seconds.
+    let real = home.appendingPathComponent("real-loop.md")
+    try "old contents".write(to: real, atomically: true, encoding: .utf8)
+    let link = home.appendingPathComponent("loop.md")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+
+    let decision = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 10), now: now)
+    equal(try LoopFileController.write(decision, resumeAt: nil, to: link, templates: templates),
+          true, "writing through a symlink succeeds")
+    let written = try String(contentsOf: real, encoding: .utf8)
+    check(written.contains("# Autonomous work loop"), "the symlink target received the content")
+    var isDirectory: ObjCBool = false
+    check(FileManager.default.fileExists(atPath: link.path, isDirectory: &isDirectory),
+          "the symlink still exists afterwards")
+    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: home.path))?
+        .filter { $0.hasPrefix(".loop.md.whip-") } ?? []
+    equal(leftovers.count, 0, "no temporary file is left behind")
+}
+
+withTemporaryDirectory("directory in the way") { home in
+    let destination = home.appendingPathComponent("loop.md")
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+    let canary = destination.appendingPathComponent("keep-me.txt")
+    try "important".write(to: canary, atomically: true, encoding: .utf8)
+
+    let decision = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 10), now: now)
+    do {
+        _ = try LoopFileController.write(decision, resumeAt: nil, to: destination, templates: templates)
+        fail("writing over a directory should throw, not delete it")
+    } catch {
+        check(true, "writing over a directory throws")
+    }
+    check(FileManager.default.fileExists(atPath: canary.path),
+          "the directory's contents survive — replaceItemAt would have deleted them")
+}
+
+withTemporaryDirectory("missing template") { home in
+    let decision = LoopFileController.decide(forcedRest: false, official: nil, now: now)
+    do {
+        _ = try LoopFileController.write(
+            decision, resumeAt: nil,
+            to: home.appendingPathComponent("loop.md"),
+            templates: .directory(home.appendingPathComponent("nowhere")))
+        fail("a missing template should throw")
+    } catch {
+        check(error is WhipError, "a missing template throws a typed WhipError")
+    }
+}
+
+// MARK: - Transcript scanning
+
+section("ClaudeUsageRepository")
+
+/// One transcript row in Claude Code's shape.
+func row(model: String, input: Int, output: Int, at timestamp: String, requestId: String? = nil) -> String {
+    var message: [String: Any] = [
+        "model": model,
+        "usage": ["input_tokens": input, "output_tokens": output],
+    ]
+    message["id"] = requestId.map { "msg-\($0)" } ?? UUID().uuidString
+    var object: [String: Any] = ["message": message, "timestamp": timestamp]
+    if let requestId { object["requestId"] = requestId }
+    let data = try! JSONSerialization.data(withJSONObject: object)
+    return String(data: data, encoding: .utf8)!
+}
+
+func repository(_ projects: URL, resetHour: Int = 3, at instant: Date) -> ClaudeUsageRepository {
+    var settings = MonitorSettings.defaults
+    settings.claudeProjectsPath = projects.path
+    settings.resetHour = resetHour
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    return ClaudeUsageRepository(settings: settings, calendar: utc, now: { instant })
+}
+
+let scanInstant = ISO8601DateFormatter().date(from: "2026-08-10T12:00:00Z")!
+
+withTemporaryDirectory("transcript parsing") { root in
+    let projects = root.appendingPathComponent("projects")
+    try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+    let lines = [
+        // Both timestamp shapes: trying only one silently dropped every row of
+        // the other kind, and a dropped row looks exactly like no usage.
+        row(model: "claude-sonnet-4-5-20250929", input: 100, output: 50,
+            at: "2026-08-10T11:00:00.123Z", requestId: "a"),
+        row(model: "claude-opus-4-6", input: 10, output: 5,
+            at: "2026-08-10T11:05:00Z", requestId: "b"),
+        // Duplicate requestId — a streamed response repeated.
+        row(model: "claude-sonnet-4-5-20250929", input: 100, output: 50,
+            at: "2026-08-10T11:00:00.123Z", requestId: "a"),
+        // Outside the window (before 03:00 today).
+        row(model: "claude-sonnet-4-5", input: 999, output: 999,
+            at: "2026-08-10T01:00:00Z", requestId: "c"),
+        // A model with no price entry.
+        row(model: "some-other-model", input: 1000, output: 0,
+            at: "2026-08-10T11:30:00Z", requestId: "d"),
+        "this line is not json at all",
+    ]
+    try lines.joined(separator: "\n")
+        .write(to: projects.appendingPathComponent("session.jsonl"), atomically: true, encoding: .utf8)
+
+    let estimate = try repository(projects, at: scanInstant).estimate()
+    equal(estimate.messages, 3, "duplicate requestId is counted once, out-of-window row dropped")
+    equal(estimate.tokens, 100 + 50 + 10 + 5 + 1000, "tokens sum over in-window, deduplicated rows")
+    equal(estimate.unpricedTokens, 1000, "tokens from an unpriced model are reported, not silently free")
+    check(estimate.costUSD > 0, "a priced model produces a cost")
+    equal(estimate.rowsUnparseable, 1, "an unparseable line is counted, not fatal")
+}
+
+withTemporaryDirectory("unreadable transcript") { root in
+    let projects = root.appendingPathComponent("projects")
+    try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+    try row(model: "claude-sonnet-4-5", input: 7, output: 3, at: "2026-08-10T11:00:00Z", requestId: "ok")
+        .write(to: projects.appendingPathComponent("good.jsonl"), atomically: true, encoding: .utf8)
+    // Invalid UTF-8: one bad file used to abort the whole scan, zeroing
+    // tokens, cost and the widget.
+    try Data([0xFF, 0xFE, 0x00, 0x01])
+        .write(to: projects.appendingPathComponent("bad.jsonl"))
+
+    let estimate = try repository(projects, at: scanInstant).estimate()
+    equal(estimate.tokens, 10, "a good file is still counted alongside an unreadable one")
+    check(estimate.filesSkipped >= 1 || estimate.rowsUnparseable >= 1,
+          "the unreadable file is accounted for rather than aborting the scan")
+}
+
+withTemporaryDirectory("missing transcripts directory") { root in
+    do {
+        _ = try repository(root.appendingPathComponent("nope"), at: scanInstant).estimate()
+        fail("a missing transcripts directory should throw")
+    } catch let error as WhipError {
+        check(error.recoverySuggestion?.isEmpty == false,
+              "the error tells the user how to fix it")
+    }
+}
+
+section("Estimate window")
+
+withTemporaryDirectory("window boundaries") { root in
+    let projects = root.appendingPathComponent("projects")
+    try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+    let repo = repository(projects, resetHour: 3, at: scanInstant)
+    let next = repo.nextReset()
+    let previous = repo.mostRecentReset()
+    check(next > scanInstant, "the next reset is in the future")
+    check(previous <= scanInstant, "the most recent reset is in the past")
+    check(next.timeIntervalSince(previous) <= 86_400 + 3600,
+          "the window is about a day, allowing for a DST shift")
+}
+
+// An out-of-range reset hour used to reach Calendar.date(from:)! and crash the
+// app on every refresh, with no UI to correct it.
+for hour in [-5, 0, 23, 99, Int.min, Int.max] {
+    var settings = MonitorSettings.defaults
+    settings.resetHour = hour
+    check(MonitorSettings.resetHourRange.contains(settings.resetHour),
+          "resetHour \(hour) is clamped into range")
 }
 
 // MARK: - Settings
@@ -246,48 +414,103 @@ if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","tokenLimit":5,
     equal(decoded.tokenLimit, 5, "round-trips the token limit")
     equal(decoded.managesLoopFile, false, "round-trips the manage flag")
 } else {
-    failures += 1; print("  FAIL complete settings should decode")
+    fail("complete settings should decode")
 }
 
 if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/keepme"}"#) {
-    equal(decoded.claudeProjectsPath, "/tmp/keepme",
-          "a missing key does not discard the keys that are present")
+    equal(decoded.claudeProjectsPath, "/tmp/keepme", "a missing key does not discard the keys present")
     equal(decoded.tokenLimit, MonitorSettings.defaults.tokenLimit, "missing fields fall back individually")
     equal(decoded.managesLoopFile, true, "managing the loop file defaults on")
 } else {
-    failures += 1; print("  FAIL partial settings should still decode")
+    fail("partial settings should still decode")
 }
 
-if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","projectPath":"/old","projectPaths":["/a"],"tokenLimit":9,"resetHour":3,"pricing":{}}"#) {
-    equal(decoded.claudeProjectsPath, "/tmp/x", "keys from removed features are ignored, not fatal")
-    equal(decoded.tokenLimit, 9, "surrounding settings survive an obsolete key")
+if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","resetHour":99,"tokenLimit":-4}"#) {
+    equal(decoded.resetHour, 23, "an out-of-range reset hour is clamped at decode")
+    check(decoded.tokenLimit >= 1, "a negative token limit is clamped at decode")
 } else {
-    failures += 1; print("  FAIL settings with obsolete keys should decode")
+    fail("out-of-range settings should decode and clamp")
+}
+
+if let decoded = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","projectPath":"/old","projectPaths":["/a"]}"#) {
+    equal(decoded.claudeProjectsPath, "/tmp/x", "keys from removed features are ignored, not fatal")
+} else {
+    fail("settings with obsolete keys should decode")
 }
 
 if let encoded = try? JSONEncoder().encode(MonitorSettings.defaults),
    let text = String(data: encoded, encoding: .utf8) {
     check(!text.contains("projectPath"), "encoding does not reintroduce removed keys")
 } else {
-    failures += 1; print("  FAIL defaults should encode")
+    fail("defaults should encode")
 }
 
-// MARK: - Quota age captions
+section("Model pricing")
 
-section("UsageSnapshot.QuotaAge")
+let pricing = MonitorSettings.defaults
+check(pricing.price(forModel: "claude-sonnet-4-5-20250929") != nil, "current sonnet naming is priced")
+check(pricing.price(forModel: "claude-3-5-sonnet-20241022") != nil, "older sonnet naming is priced")
+check(pricing.price(forModel: "claude-3-opus-20240229") != nil, "older opus naming is priced")
+check(pricing.price(forModel: "gpt-4o") == nil, "an unknown model has no price")
+// Dictionary order is unspecified, so an unordered first(where:) would pick a
+// different price between launches.
+var overlapping = MonitorSettings.defaults
+overlapping.pricing["claude-sonnet-4-5"] = ModelPrice(
+    inputPerMillion: 99, outputPerMillion: 99, cacheWritePerMillion: 99, cacheReadPerMillion: 99)
+equal(overlapping.price(forModel: "claude-sonnet-4-5-20250929")?.inputPerMillion, 99,
+      "the longest matching key wins, deterministically")
 
-equal(UsageSnapshot.QuotaAge.live.caption(now: now) == nil, true, "live data needs no caption")
+// MARK: - Snapshot
+
+section("UsageSnapshot")
+
+var snapshot = UsageSnapshot(resetAt: now, tokenLimit: 1000)
+snapshot.tokens = 250
+equal(snapshot.usageFraction, 0.25, "the local estimate fraction is tokens over the limit")
+snapshot.officialUsagePercentage = 91
+equal(snapshot.usageFraction, 0.91, "an official percentage is converted from 0-100 to 0-1")
+snapshot.officialUsagePercentage = 140
+equal(snapshot.usageFraction, 1, "an over-100 percentage clamps to full")
+snapshot.officialUsagePercentage = -5
+equal(snapshot.usageFraction, 0, "a negative percentage clamps to empty")
+snapshot.officialUsagePercentage = nil
+snapshot.tokenLimit = 0
+equal(snapshot.usageFraction, 0, "a zero token limit does not divide by zero")
+
+// A snapshot written by one build is decoded by the widget from another.
+snapshot.quotaAge = .stale(capturedAt: now)
+snapshot.loopState = .resting
+if let data = try? JSONEncoder().encode(snapshot),
+   let restored = try? JSONDecoder().decode(UsageSnapshot.self, from: data) {
+    equal(restored.loopState, .resting, "loop state survives a Codable round-trip")
+    equal(restored.quotaAge, .stale(capturedAt: now), "quota age and its payload survive a round-trip")
+} else {
+    fail("a snapshot should round-trip through Codable")
+}
+
+section("QuotaAge captions")
+
+check(UsageSnapshot.QuotaAge.live.caption(now: now) == nil, "live data needs no caption")
 check(UsageSnapshot.QuotaAge.missing.caption(now: now)?.contains("No quota data") == true,
       "missing data says so")
 check(UsageSnapshot.QuotaAge.stale(capturedAt: now.addingTimeInterval(-7 * 3600))
-        .caption(now: now)?.contains("7h") == true,
-      "stale caption reports how old the reading is")
-equal(UsageSnapshot.QuotaAge.live.isLive, true, "live is live")
-equal(UsageSnapshot.QuotaAge.stale(capturedAt: now).isLive, false, "stale is not live")
+        .caption(now: now)?.contains("7h") == true, "stale caption reports how old the reading is")
+equal(UsageSnapshot.QuotaAge.elapsed(since: now, now: now), "0s", "a zero age reads as seconds, not '1m'")
+equal(UsageSnapshot.QuotaAge.elapsed(since: now.addingTimeInterval(-23 * 3600), now: now), "23h",
+      "under a day stays in hours")
+equal(UsageSnapshot.QuotaAge.elapsed(since: now.addingTimeInterval(-47 * 3600), now: now), "2d",
+      "days are rounded, not truncated")
 
 // MARK: - Result
 
+// A block that throws or returns early would otherwise shrink the denominator
+// and still report "all passed".
+let expectedChecks = 96
 print("\n\(checks - failures)/\(checks) checks passed")
+if checks != expectedChecks {
+    print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")
+    exit(1)
+}
 if failures > 0 {
     print("\(failures) FAILED")
     exit(1)

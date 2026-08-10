@@ -18,16 +18,32 @@ edits made in Xcode's project editor will be lost.
 ## Running the tests
 
 ```bash
-swift run WhipCoreTests
+make test        # WhipKit suite + the statusline bridge
+make check       # the above, plus the secret/PII scan
 ```
 
-`WhipCore` is the Foundation-only decision layer: loop-state selection,
-telemetry reading, settings decoding. It is a Swift package so the suite runs
+`WhipKit` is the Foundation-only domain layer: loop-state selection, telemetry
+reading, transcript scanning, settings. It is a Swift package so the suite runs
 with the Swift toolchain alone — no Xcode, no XCTest bundle. The tests read the
 real `templates/*.md`, so they fail if the shipped instructions drift.
 
-Anything importing SwiftUI, AppKit or WidgetKit stays out of `WhipCore` and is
-covered by building the app, which CI does on every push.
+Half the product is bash, and its failure modes are silent, so
+`scripts/test-statusline.sh` exercises the bridge the way Claude Code does —
+every input shape must exit 0, because a non-zero exit makes Claude Code treat
+the statusline as broken.
+
+Anything importing SwiftUI, AppKit or WidgetKit stays out of `WhipKit`; CI
+enforces that with a grep, and covers the UI layer by building the app.
+
+## Layout
+
+| | |
+|---|---|
+| `Sources/WhipKit` | Foundation-only domain layer. Everything decidable lives here, and everything here is testable. |
+| `Sources/Whip` | SwiftUI + AppKit. The menu bar, popover and settings. No decisions. |
+| `Sources/WhipWidget` | The WidgetKit extension. |
+| `templates/` | What Claude actually reads. Bundle resources, and the only copies. |
+| `scripts/` | Install, uninstall, the statusline bridge, the icon generator. |
 
 ## Things worth knowing before changing behaviour
 
@@ -51,9 +67,15 @@ Swift.
 
 ## No secrets, no personal data
 
-A scanner runs as a pre-commit hook, a pre-push hook and a CI job. Do not
-bypass it with `--no-verify`. Use `example.com` addresses and obviously fake
-values in tests and fixtures.
+A scanner runs as a CI job on every push, and as local git hooks once you
+install them — `.git/hooks` is not cloned, so a fresh checkout has CI only:
+
+```bash
+./scripts/install-hooks.sh
+```
+
+Do not bypass it with `--no-verify`. Use `example.com` addresses and obviously
+fake values in tests and fixtures.
 
 ## Pull requests
 

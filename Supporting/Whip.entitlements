@@ -2,9 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>group.com.arcea.Whip</string>
-	</array>
+	<!--
+		No App Group by default. Adding one here (and to WHIP_APP_GROUP in
+		project.yml) enables the widget's live data, at the cost of the macOS
+		"would like to access data from other apps" prompt on every build whose
+		signature changed. See docs/configuration.md.
+	-->
 </dict>
 </plist>

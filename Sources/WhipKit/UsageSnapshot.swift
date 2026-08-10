@@ -1,28 +1,51 @@
 import Foundation
 
-struct UsageSnapshot: Codable, Equatable {
+/// What the menu bar, the popover and the widget all render.
+///
+/// `Sendable` because it crosses the actor boundary between the scanning layer
+/// and the main actor on every refresh.
+struct UsageSnapshot: Codable, Equatable, Sendable {
     var tokens: Int = 0
     var messages: Int = 0
     var estimatedCostUSD: Double = 0
     var resetAt: Date
     var tokenLimit: Int
     var provenance: Provenance = .localEstimate
+    /// False only when the user has forced resting from the menu bar. This is
+    /// the switch position, not the loop state — read `loopState` for that.
     var loopEnabled: Bool = true
     var updatedAt: Date = .now
     var burnRateTokensPerHour: Double = 0
-    /// Claude Code's statusline rate-limit percentage, when locally captured.
+    /// Claude Code's own figures, present only when the reading is live.
     var officialUsagePercentage: Double?
     var officialWeeklyUsagePercentage: Double?
     var officialWeeklyResetAt: Date?
     /// What `~/.claude/loop.md` currently tells Claude to do.
     var loopState: LoopState = .active
-    /// Why it says that, in words — "5-hour quota at 91%, resting until 02:30".
+    /// Why it says that — "5-hour quota at 91%, resting until 02:30".
     var loopStateReason: String = ""
     /// Whether the quota figures are a live measurement. Without this the UI
     /// showed a frozen percentage from hours ago as though it were current.
     var quotaAge: QuotaAge = .missing
+    /// Transcript rows whose model matched no entry in the price table. Their
+    /// tokens are counted but contribute nothing to the cost, so the two
+    /// figures disagree unless this is surfaced.
+    var unpricedTokens: Int = 0
 
-    enum QuotaAge: Codable, Equatable {
+    enum Provenance: String, Codable, Sendable {
+        case official, localEstimate = "local_estimate", unknown
+    }
+
+    /// 0...1, for the ring. The official percentage arrives as 0-100.
+    var usageFraction: Double {
+        if let officialUsagePercentage {
+            return min(max(officialUsagePercentage / 100, 0), 1)
+        }
+        guard tokenLimit > 0 else { return 0 }
+        return min(max(Double(tokens) / Double(tokenLimit), 0), 1)
+    }
+
+    enum QuotaAge: Codable, Equatable, Sendable {
         case live
         case stale(capturedAt: Date)
         case missing
@@ -41,27 +64,21 @@ struct UsageSnapshot: Codable, Equatable {
             }
         }
 
-        private static func elapsed(since: Date, now: Date) -> String {
+        static func elapsed(since: Date, now: Date) -> String {
             let seconds = Int(max(0, now.timeIntervalSince(since)))
-            if seconds < 3600 { return "\(max(1, seconds / 60))m" }
+            if seconds < 60 { return "\(seconds)s" }
+            if seconds < 3600 { return "\(seconds / 60)m" }
             let hours = seconds / 3600
-            return hours < 48 ? "\(hours)h" : "\(hours / 24)d"
+            if hours < 24 { return "\(hours)h" }
+            // Round rather than truncate, so 47h reads as "2d" and not "1d".
+            return "\((hours + 12) / 24)d"
         }
     }
-
-    enum Provenance: String, Codable { case official, localEstimate = "local_estimate", unknown }
-
-    var usageFraction: Double {
-        if let officialUsagePercentage { return min(max(officialUsagePercentage / 100, 0), 1) }
-        guard tokenLimit > 0 else { return 0 }
-        return min(Double(tokens) / Double(tokenLimit), 1)
-    }
-
 }
 
 /// The two states `~/.claude/loop.md` can be in, plus the case where Whip has
 /// been told to leave the file alone.
-enum LoopState: String, Codable {
+enum LoopState: String, Codable, Sendable {
     case active = "ACTIVE"
     case resting = "RESTING"
     case unmanaged = "UNMANAGED"
@@ -83,7 +100,7 @@ enum LoopState: String, Codable {
     }
 }
 
-struct ModelPrice: Codable, Equatable {
+struct ModelPrice: Codable, Equatable, Sendable {
     var inputPerMillion: Double
     var outputPerMillion: Double
     var cacheWritePerMillion: Double

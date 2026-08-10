@@ -1,6 +1,6 @@
 # Milestones
 
-Measured against the criteria in [SUCCESS.md](SUCCESS.md).
+Measured against the criteria in [goals.md](goals.md).
 
 ## M1 — Usage monitor · shipped
 
@@ -33,7 +33,7 @@ tracked a list of them.
 **Measured:** S1, S2, S6 and S7 met. The loop pauses at 85% before a tick can
 spend the remainder, restores itself after the reset with no user action,
 writes exactly one file in the home directory, and directs work at local
-changes, `SUCCESS.md`, `MILESTONES.md` and issues in that order.
+changes, `goals.md`, `roadmap.md` and issues in that order.
 
 ## M4 — Truthful reporting · shipped
 

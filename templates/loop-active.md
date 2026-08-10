@@ -16,14 +16,16 @@ are worth more than later ones.
    matches it, and work to that spec's acceptance criteria rather than to your
    own reading of the code.
 
-2. **Unmet success criteria.** Read `SUCCESS.md`. It defines what this project
-   is for. If a criterion is measurable and currently unmet, closing that gap
-   beats anything on the issue tracker, because the tracker is a proxy for it.
+2. **Unmet success criteria.** Find this project's goals — `SUCCESS.md`,
+   `docs/goals.md`, or whatever it calls them. They define what the project is
+   for. If a criterion is measurable and currently unmet, closing that gap beats
+   anything on the issue tracker, because the tracker is a proxy for it.
 
-3. **The current milestone.** Read `MILESTONES.md`. Take the in-progress
+3. **The current milestone.** Find the roadmap — `MILESTONES.md`,
+   `docs/roadmap.md`, a CHANGELOG's unreleased section. Take the in-progress
    milestone and find what is missing from its stated scope. If a milestone is
-   complete but not measured against `SUCCESS.md`, do that measurement and
-   record it — an unmeasured milestone is an unfinished one.
+   complete but not measured against the goals, do that measurement and record
+   it — an unmeasured milestone is an unfinished one.
 
 4. **Open GitHub issues.** `gh issue list --state open`. Prefer the oldest
    actionable one; a queue that always serves the newest starves everything

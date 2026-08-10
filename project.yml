@@ -1,45 +1,92 @@
 name: Whip
+
+# NOTE: the Info.plists under Supporting/ are GENERATED from the `info:`
+# blocks below. XcodeGen overwrites those files on every run, so edit them
+# here — anything hand-written in the plist is lost at the next generate.
 options:
   bundleIdPrefix: com.arcea
   deploymentTarget:
     macOS: "13.0"
+
 settings:
   base:
     SWIFT_VERSION: "5.9"
     MACOSX_DEPLOYMENT_TARGET: "13.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Value types cross the @MainActor/actor boundary; keep them Sendable.
+    SWIFT_STRICT_CONCURRENCY: targeted
+
+    # The App Group is opt-in and empty by default.
+    #
+    # A widget extension is sandboxed, so it can only read what the app writes
+    # if both share a group container. But touching ~/Library/Group Containers
+    # trips the macOS "would like to access data from other apps" prompt, and it
+    # reappears whenever the code signature changes — in development, every
+    # build. Empty means no container access, no prompt, and a placeholder
+    # widget. See docs/configuration.md to turn it on.
+    WHIP_APP_GROUP: ""
+
 targets:
   Whip:
     type: application
     platform: macOS
     sources:
-      - Sources/App
-      - Sources/Shared
-      # The harness ships as bundle resources so the installer and the README
-      # hand out the same bytes. These are the only copies.
+      - Sources/WhipKit
+      - Sources/Whip
+      - path: Sources/Resources
+        buildPhase: resources
+      # The two loop-state templates are what Claude actually reads. They ship
+      # as bundle resources and are the only copies.
       - path: templates
         buildPhase: resources
     info:
       path: Supporting/App-Info.plist
+      properties:
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIconName: AppIcon
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: "MIT licensed. https://github.com/sidthe/whip"
+        # Whip lives in the menu bar. Without this it also gets a Dock icon and
+        # an app menu, and a windowless MenuBarExtra app reads as broken.
+        LSUIElement: true
+        WhipAppGroupIdentifier: $(WHIP_APP_GROUP)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.arcea.Whip
         PRODUCT_NAME: Whip
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Supporting/Whip.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
     dependencies:
       - target: WhipWidget
         embed: true
+
   WhipWidget:
     type: app-extension
     platform: macOS
     sources:
-      - Sources/Widget
-      - Sources/Shared
+      - Sources/WhipKit
+      - Sources/WhipWidget
     info:
       path: Supporting/Widget-Info.plist
+      properties:
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WhipAppGroupIdentifier: $(WHIP_APP_GROUP)
+        # Required for WidgetKit to recognise the extension. Without it the
+        # appex embeds and signs correctly but never appears in the gallery —
+        # it builds clean and simply does not exist.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.arcea.Whip.Widget
         PRODUCT_NAME: Whip Widget
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Supporting/WhipWidget.entitlements
+        ENABLE_HARDENED_RUNTIME: YES

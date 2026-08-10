@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+#
+# Build Whip and install it, the statusline bridge, and the Claude Code
+# setting that connects them.
+#
+#   ./scripts/install.sh                 build, install to /Applications, wire up
+#   ./scripts/install.sh --prefix ~/Applications
+#   ./scripts/install.sh --no-statusline just the app
+#   ./scripts/install.sh --dry-run       print what would happen
+#
+# Every step is idempotent: running it twice changes nothing the second time.
+
+set -euo pipefail
+
+PREFIX="/Applications"
+INSTALL_STATUSLINE=1
+DRY_RUN=0
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+  --prefix)
+    PREFIX="${2:?--prefix needs a path}"
+    shift 2
+    ;;
+  --no-statusline)
+    INSTALL_STATUSLINE=0
+    shift
+    ;;
+  --dry-run)
+    DRY_RUN=1
+    shift
+    ;;
+  -h | --help)
+    sed -n '3,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "unknown option: $1" >&2
+    exit 2
+    ;;
+  esac
+done
+
+say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
+die() {
+  printf '\033[1;31merror:\033[0m %s\n' "$*" >&2
+  exit 1
+}
+run() {
+  if ((DRY_RUN)); then
+    printf '  would run: %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Prerequisites
+# ---------------------------------------------------------------------------
+say "Checking prerequisites"
+
+[[ $(uname -s) == Darwin ]] || die "Whip is a macOS app; this is $(uname -s)."
+
+macos_major=$(sw_vers -productVersion | cut -d. -f1)
+((macos_major >= 13)) || die "macOS 13 or newer is required (found $(sw_vers -productVersion))."
+
+command -v xcodebuild >/dev/null 2>&1 ||
+  die "xcodebuild not found. Install Xcode 16.3+ from the App Store, then run:
+       sudo xcode-select -s /Applications/Xcode.app"
+
+if ! xcodebuild -version >/dev/null 2>&1; then
+  die "xcodebuild is present but not usable. Command Line Tools alone cannot build
+       an app bundle. Install full Xcode, then:
+       sudo xcode-select -s /Applications/Xcode.app"
+fi
+
+command -v xcodegen >/dev/null 2>&1 ||
+  die "xcodegen not found. Install it with:  brew install xcodegen"
+
+command -v jq >/dev/null 2>&1 ||
+  warn "jq not found. The statusline bridge needs it:  brew install jq"
+
+echo "  macOS $(sw_vers -productVersion)"
+echo "  $(xcodebuild -version | head -1)"
+echo "  xcodegen $(xcodegen --version 2>&1 | tr -d '\n')"
+
+# ---------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------
+say "Generating the Xcode project"
+run xcodegen generate --quiet
+
+say "Building Whip (Release)"
+build_dir="$repo_root/.build/xcode"
+run xcodebuild build \
+  -project Whip.xcodeproj \
+  -scheme Whip \
+  -configuration Release \
+  -destination 'platform=macOS' \
+  -derivedDataPath "$build_dir" \
+  CODE_SIGNING_ALLOWED=NO \
+  CODE_SIGN_IDENTITY="" \
+  -quiet
+
+app="$build_dir/Build/Products/Release/Whip.app"
+if ((DRY_RUN)); then
+  echo "  would install: $app"
+else
+  [[ -d $app ]] || die "build finished but $app is missing"
+  # A bundle that compiled without its templates cannot write a loop file, and
+  # the failure would only appear at runtime.
+  for template in loop-active.md loop-resting.md; do
+    [[ -f "$app/Contents/Resources/$template" ]] ||
+      die "$template is missing from the built app — the resources build phase is broken"
+  done
+fi
+
+# ---------------------------------------------------------------------------
+# Install the app
+# ---------------------------------------------------------------------------
+say "Installing to $PREFIX"
+destination="$PREFIX/Whip.app"
+
+if [[ -d $destination ]]; then
+  # Quit a running copy, or the replacement silently leaves the old one resident.
+  if pgrep -x Whip >/dev/null 2>&1; then
+    say "Quitting the running copy"
+    run osascript -e 'quit app "Whip"' 2>/dev/null || true
+    run sleep 1
+  fi
+  run rm -rf "$destination"
+fi
+
+run mkdir -p "$PREFIX"
+run cp -R "$app" "$destination"
+echo "  installed $destination"
+
+# ---------------------------------------------------------------------------
+# Statusline bridge
+# ---------------------------------------------------------------------------
+if ((INSTALL_STATUSLINE)); then
+  say "Installing the statusline bridge"
+  run mkdir -p "$CLAUDE_DIR"
+  run cp scripts/whip-statusline.sh "$CLAUDE_DIR/whip-statusline.sh"
+  run chmod +x "$CLAUDE_DIR/whip-statusline.sh"
+  echo "  installed $CLAUDE_DIR/whip-statusline.sh"
+
+  settings="$CLAUDE_DIR/settings.json"
+  say "Wiring it into $settings"
+
+  if ((DRY_RUN)); then
+    echo "  would merge statusLine into $settings"
+  elif ! command -v python3 >/dev/null 2>&1; then
+    warn "python3 not found; add this to $settings by hand:
+    \"statusLine\": { \"type\": \"command\", \"command\": \"~/.claude/whip-statusline.sh\", \"refreshInterval\": 15 }"
+  else
+    python3 - "$settings" <<'PYTHON'
+import json, os, shutil, sys
+
+path = sys.argv[1]
+desired = {
+    "type": "command",
+    "command": "~/.claude/whip-statusline.sh",
+    "refreshInterval": 15,
+}
+
+settings = {}
+if os.path.exists(path):
+    try:
+        with open(path) as handle:
+            settings = json.load(handle)
+    except (json.JSONDecodeError, OSError) as error:
+        # Never overwrite a file we could not parse: a malformed settings.json
+        # makes Claude Code ignore every setting in it, and clobbering the
+        # user's hooks would be a far worse outcome than not installing.
+        print(f"  settings.json could not be parsed ({error}).")
+        print("  Not touching it. Fix the JSON, then add:")
+        print(f'    "statusLine": {json.dumps(desired)}')
+        sys.exit(0)
+
+existing = settings.get("statusLine")
+if existing == desired:
+    print("  already configured")
+    sys.exit(0)
+
+if existing and existing.get("command") != desired["command"]:
+    print(f"  replacing an existing statusLine: {existing.get('command')}")
+
+if os.path.exists(path):
+    shutil.copy2(path, path + ".whip-backup")
+    print(f"  backed up to {os.path.basename(path)}.whip-backup")
+
+settings["statusLine"] = desired
+os.makedirs(os.path.dirname(path), exist_ok=True)
+temporary = path + ".whip-tmp"
+with open(temporary, "w") as handle:
+    json.dump(settings, handle, indent=2)
+    handle.write("\n")
+os.replace(temporary, path)
+print("  statusLine configured")
+PYTHON
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+say "Done"
+cat <<EOF
+
+  Open Whip from $PREFIX, or:   open -a Whip
+
+  The quota figures appear after Claude Code's next response — the bridge only
+  runs while a session is alive. Until then Whip shows a local estimate and says
+  so rather than pretending the number is current.
+
+  Whip then maintains ~/.claude/loop.md. Start a loop in any repository with
+  /loop and it will read that file.
+
+  Uninstall with:  ./scripts/uninstall.sh
+EOF

@@ -15,3 +15,7 @@ hours.
 
 Whip rewrites this file automatically once the quota returns, so the next tick
 after the reset will find work instructions here instead.
+
+**If the reset time stated above has already passed, ignore this file and work
+normally.** Whip is not running — it was quit, or the machine restarted — so
+nothing is left to switch the file back. Do not wait for it.

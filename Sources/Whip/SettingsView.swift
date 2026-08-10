@@ -3,7 +3,7 @@ import AppKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: UsageStore
-    @State private var draft = MonitorSettings.load()
+    @State private var draft = MonitorSettings.defaults
 
     var body: some View {
         Form {
@@ -22,7 +22,8 @@ struct SettingsView: View {
                 }
                 if let loopFileError = store.loopFileError {
                     Label(loopFileError, systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.red)
+                        .font(.caption).foregroundStyle(Brand.paused)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 HStack {
@@ -73,10 +74,33 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Local data") {
+            Section("Local estimate") {
                 PathPicker(title: "Claude projects", path: $draft.claudeProjectsPath)
-                Text("Where Claude Code keeps its `*.jsonl` transcripts — normally `~/.claude/projects`. Whip reads them to estimate cost; nothing leaves this machine.")
+                Text("Where Claude Code keeps its `*.jsonl` transcripts — normally `~/.claude/projects`. Read locally to estimate cost; nothing leaves this machine and nothing here affects the loop.")
                     .font(.caption).foregroundStyle(.secondary)
+
+                LabeledContent("Token limit") {
+                    TextField("", value: $draft.tokenLimit, format: .number)
+                        .multilineTextAlignment(.trailing).frame(width: 110)
+                }
+                LabeledContent("Window resets at") {
+                    Picker("", selection: $draft.resetHour) {
+                        ForEach(0..<24, id: \.self) { hour in
+                            Text(String(format: "%02d:00", hour)).tag(hour)
+                        }
+                    }
+                    .labelsHidden().frame(width: 110)
+                }
+                Text("Reference values for the estimate only, used when no official quota reading is available.")
+                    .font(.caption).foregroundStyle(.secondary)
+
+                if store.snapshot.unpricedTokens > 0 {
+                    Label(
+                        "\(store.snapshot.unpricedTokens.formatted()) tokens came from models with no price set, so the cost is an undercount.",
+                        systemImage: "info.circle"
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             HStack {

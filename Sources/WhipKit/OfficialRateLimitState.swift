@@ -7,7 +7,7 @@ import Foundation
 /// the moment you stop working and its numbers go stale silently. Anything
 /// reading it must therefore treat age as part of the data: a percentage with
 /// no timestamp attached is not a measurement, it is a memory.
-struct OfficialRateLimitState {
+struct OfficialRateLimitState: Sendable, Equatable {
     let fiveHourPercentage: Double
     let fiveHourResetAt: Date
     let sevenDayPercentage: Double?
@@ -20,16 +20,31 @@ struct OfficialRateLimitState {
 
     static let stateFilename = "whip-rate-limits.json"
 
-    enum Reading {
+    enum Reading: Sendable, Equatable {
         case fresh(OfficialRateLimitState)
         /// Present but too old to be a live measurement.
         case stale(OfficialRateLimitState)
         case missing
 
+        /// Any reading, fresh or not — for display of "last seen" only.
         var state: OfficialRateLimitState? {
             switch self {
             case .fresh(let state), .stale(let state): state
             case .missing: nil
+            }
+        }
+
+        /// Only a live measurement. This is what the loop decision may use.
+        var fresh: OfficialRateLimitState? {
+            if case .fresh(let state) = self { return state }
+            return nil
+        }
+
+        var age: UsageSnapshot.QuotaAge {
+            switch self {
+            case .fresh: .live
+            case .stale(let state): .stale(capturedAt: state.capturedAt)
+            case .missing: .missing
             }
         }
     }

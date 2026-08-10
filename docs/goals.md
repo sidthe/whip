@@ -35,7 +35,7 @@ Whip writes exactly one file, in the user's home directory. It never adds
 scripts, lock files or state files to a repository being worked on.
 
 **S7 — The instructions are worth following.**
-The working state directs Claude at unfinished local work, unmet `SUCCESS.md`
+The working state directs Claude at unfinished local work, unmet `goals.md`
 criteria, the current milestone, then open issues — in that order — and says to
 skip anything needing a decision from the user rather than guess.
 

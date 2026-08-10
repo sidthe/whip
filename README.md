@@ -1,104 +1,209 @@
-# Whip
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/whip-lockup-dark.svg">
+    <img src="docs/assets/whip-lockup-light.svg" alt="Whip — Automation, harnessed." width="320">
+  </picture>
+</p>
 
-A privacy-first macOS 13+ menu-bar app that reads Claude Code's local JSONL session files, estimates token/API-equivalent spend, and switches a global Claude Code loop file between working and resting as your quota moves.
+<p align="center">
+  <strong>Whip decides when your coding agent works and when it rests.</strong><br>
+  A macOS menu-bar app that watches Claude Code's quota and switches its loop on and off for you.
+</p>
 
-## Generate and run
+<p align="center">
+  <a href="https://github.com/sidthe/whip/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/sidthe/whip/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-1a73e8"></a>
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-202124">
+  <img alt="No network" src="https://img.shields.io/badge/network-none-1e8e3e">
+</p>
 
-**Requires macOS 13+ to run, and Xcode 16.3+ to build** — XcodeGen emits the current project format, which older Xcode versions refuse to open.
+---
 
-This repository is an [XcodeGen](https://github.com/yonaskolb/XcodeGen) project. The `.xcodeproj` is generated, not committed — generate it first:
+## The problem
+
+You leave Claude Code running on a loop. It burns through your 5-hour quota, hits
+the wall, and then keeps waking up every few minutes to discover there is nothing
+left — or worse, spends the last of a window you wanted for yourself.
+
+Whip puts a rein on it.
+
+```
+  Claude Code ──▶ statusline bridge ──▶ ~/.claude/whip-rate-limits.json
+                                                   │
+                                                   ▼
+                                        ┌──────────────────┐
+                                        │       Whip       │──▶ quota < 85%  loop.md = WORKING
+                                        │    (menu bar)    │
+                                        └──────────────────┘──▶ quota ≥ 85%  loop.md = RESTING
+                                                   │
+                                                   ▼
+                                         ~/.claude/loop.md
+                                                   │
+                                                   ▼
+                                   every /loop tick reads this file
+```
+
+Whip never starts Claude, never runs a loop, and never touches the network. It
+changes one file, and that file changes what the next tick does.
+
+## The mark
+
+<img src="docs/assets/whip-mark-running.svg" width="34" align="left" hspace="12">
+
+**Open ring — running free.** There is quota. `~/.claude/loop.md` tells Claude to
+work the backlog: unfinished local changes first, then unmet goals, then the
+current milestone, then open issues.
+
+<br clear="left">
+
+<img src="docs/assets/whip-mark-paused.svg" width="34" align="left" hspace="12">
+
+**Filled ring — reined in.** The quota is spent, or you flipped the switch. The
+file tells Claude to stop the tick immediately and call no tools.
+
+<br clear="left">
+
+Same mark, two states, one glance — in the menu bar, in the widget, and in the
+loop file itself.
+
+## Getting started
+
+**Requirements** — macOS 13+, [Xcode](https://developer.apple.com/xcode/) 16.3+ to
+build, plus `xcodegen` and `jq`.
 
 ```bash
-brew install xcodegen
+brew install xcodegen jq
+git clone https://github.com/sidthe/whip.git
+cd whip
+./scripts/install.sh
+```
+
+That builds Whip, installs it to `/Applications`, installs the statusline bridge
+into `~/.claude/`, and adds the one Claude Code setting that connects them. Every
+step is idempotent, and it refuses rather than guesses if anything is missing.
+
+Then open it:
+
+```bash
+open -a Whip
+```
+
+Quota figures appear after Claude Code's **next response** — the bridge only runs
+while a session is alive. Until then Whip shows a local estimate and says so,
+rather than presenting an old number as current.
+
+<details>
+<summary>Prefer to do it by hand?</summary>
+
+```bash
 xcodegen generate
-open Whip.xcodeproj
-```
+open Whip.xcodeproj          # build and run the Whip scheme
 
-Choose the **Whip** scheme, set your signing team, and make the App Group identifier unique before running. The project does not include an App Sandbox entitlement: that lets the app read `~/.claude/projects` and write `~/.claude/loop.md`. For an App Store build, enable the sandbox and replace path storage with security-scoped bookmarks.
-
-## First run
-
-Open Settings from the menu bar and set:
-
-- **Claude projects**: normally `~/.claude/projects`.
-- **Manage `~/.claude/loop.md`**: on by default. See [The loop file](#the-loop-file) below. There is no list of projects to configure — you pick the repository by starting `/loop` in it.
-- **Token limit** and **reset hour**: the local estimate’s reference values.
-
-The app scans `*.jsonl` recursively, parsing `message.usage` (or `usage`) for `input_tokens`, `output_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens`. It deduplicates streamed records by request/message identifier, limits totals to the current configured reset window, and calculates burn rate from the past hour. The figures are local estimates; transcript records do not provide authoritative subscription quota percentage or rate-limit reset time.
-
-The model-price table in `Sources/App/MonitorSettings.swift` is deliberately local and editable. Update it to match the models and pricing you use before relying on the cost estimate.
-
-### Accurate Claude.ai quota percentage
-
-Transcript token throughput is not a subscription quota: cache reads in particular can be huge while having a different effect on the Claude.ai 5-hour limit. To display the exact 5-hour/weekly percentage and reset time already known by Claude Code, install the included local statusline bridge:
-
-```bash
-chmod +x scripts/whip-statusline.sh
 cp scripts/whip-statusline.sh ~/.claude/whip-statusline.sh
+chmod +x ~/.claude/whip-statusline.sh
 ```
 
-Then add this to `~/.claude/settings.json` (or merge its `statusLine` property with your existing settings):
+Then merge this into `~/.claude/settings.json`:
 
 ```json
 {
   "statusLine": {
     "type": "command",
-    "command": "~/.claude/whip-statusline.sh"
+    "command": "~/.claude/whip-statusline.sh",
+    "refreshInterval": 15
   }
 }
 ```
+</details>
 
-After the next Claude response, the script writes only rate-limit metadata to `~/.claude/whip-rate-limits.json`. The menu-bar app and widget prefer this official local capture; otherwise they clearly fall back to a local estimate.
+## Usage
 
-## The loop file
+Once Whip is running there is nothing to drive. It refreshes every 15 seconds and
+keeps `~/.claude/loop.md` correct.
 
-Whip maintains exactly one file: `~/.claude/loop.md`.
-
-Claude Code resolves a loop file as `<cwd>/.claude/loop.md` first and falls back to the global one, so with no project-level file anywhere this single file governs every repository. You choose which repository is being worked on by starting `/loop` there — the loop already knows where it is, so Whip does not track a list of projects.
-
-It holds one of two states, and nothing in between:
-
-| State | When | What it says |
-|---|---|---|
-| **Active** | There is quota | Work the backlog of this repository: unfinished local work first, then unmet criteria in `SUCCESS.md`, then the current milestone in `MILESTONES.md`, then open GitHub issues. Skip anything needing a decision from the user, and say what was skipped. |
-| **Resting** | The 5-hour quota is at or above 85%, or the weekly at 95%, and the window has not reset | Stop the tick immediately, call no tools, say when quota returns. |
-
-Turning **Autonomous Loop** off in the menu bar forces the resting state regardless of quota. Turning it back on restores whichever state the quota calls for.
-
-The two texts ship as bundle resources (`templates/loop-active.md`, `templates/loop-resting.md`) and are the only copies. Whip owns the whole file rather than a marked block — the two states contradict each other, and standing instructions above a "rest now" block would tell Claude to work in the same breath. A repository that needs different behaviour overrides the global file completely by having its own `.claude/loop.md`.
-
-Writes are atomic and skipped when nothing changed, so a 15-second refresh does not churn the file's mtime.
-
-## Stale quota data
-
-The statusline bridge only runs while a Claude session is alive. Between sessions the file freezes, and its numbers stop being a measurement.
-
-Whip therefore treats anything older than 15 minutes as **unknown, not current**: the percentage is not displayed as live, and the app falls back to its local transcript estimate with a caption saying how old the reading is — "Last seen 7h ago — Claude Code is not running, so this is not current". A capture with no timestamp at all is treated as ancient rather than current.
-
-Unknown quota counts as *available*. Refusing to work whenever the data is stale would deadlock the loop, because nothing running is exactly what makes the data stale.
-
-## Tests
+**Start a loop in whatever repository you want worked on:**
 
 ```bash
-swift run WhipCoreTests
+cd ~/code/my-project
+claude
+/loop
 ```
 
-`WhipCore` is the Foundation-only decision layer — loop-state selection, telemetry reading, settings decoding — packaged so the suite runs with the Swift toolchain alone, without Xcode or an XCTest bundle. It reads the real `templates/*.md`, so the tests fail if the shipped instructions drift from what they promise.
+Claude Code reads `<cwd>/.claude/loop.md` first and falls back to the global one
+Whip maintains — so with no per-project file, Whip governs every repository, and
+you choose which one is being worked on simply by starting the loop there.
 
-CI runs that suite and a full `xcodebuild` of the app on every push, alongside the secret and PII scan.
+**From the menu bar:**
+
+| Control | What it does |
+|---|---|
+| **Autonomous Loop** switch | Off forces the resting state whatever the quota says. On returns control to the quota. |
+| **5-hour / weekly quota** | The real figures from Claude Code, with the age of the reading when it is not live. |
+| **Loop** row | Which state the file is in right now, and why. |
+| **Refresh** | Re-read immediately instead of waiting out the interval. |
+
+**From Settings:** turn off *Manage `~/.claude/loop.md`* to leave the file alone
+entirely, point Whip at a different transcripts directory, or hit **Write now**.
+
+## Configuration
+
+| What | Where | Default |
+|---|---|---|
+| Rest threshold, 5-hour | `LoopFileController.fiveHourPauseThreshold` | 85% |
+| Rest threshold, weekly | `LoopFileController.weeklyPauseThreshold` | 95% |
+| Reading freshness limit | `OfficialRateLimitState.maximumAge` | 900s |
+| Refresh interval | `UsageStore` | 15s |
+| Transcripts directory | Settings | `~/.claude/projects` |
+| Loop file | not configurable | `~/.claude/loop.md` |
+
+The instructions Claude actually receives are
+[`templates/loop-active.md`](templates/loop-active.md) and
+[`templates/loop-resting.md`](templates/loop-resting.md). They ship as bundle
+resources and are the only copies — edit those to change what a working tick
+does.
 
 ## Privacy
 
-Whip makes no network requests of any kind. Transcripts are read from disk to compute a local estimate and are never copied, summarised or transmitted. The statusline bridge writes rate-limit metadata only — never prompts or transcript content. All state stays in `~/.claude` and the app's own container.
+Whip makes **no network requests of any kind**. Transcripts are read from disk to
+compute a local estimate and are never copied, summarised or transmitted. The
+bridge writes rate-limit metadata only — never prompts, never transcript content.
+All state stays in `~/.claude` and the app's own container.
 
-## Widget
+## Documentation
 
-Whip writes `usage-snapshot.json` to its App Group container after each successful refresh. When running locally from Xcode before you register the App Group with your developer team, it falls back to `~/Library/Application Support/Whip/usage-snapshot.json`. The WidgetKit extension only reads that small file, so it never scans user transcript data itself.
+| | |
+|---|---|
+| [Architecture](docs/architecture.md) | How the two states are chosen and written |
+| [Goals](docs/goals.md) | What success means, and the explicit non-goals |
+| [Roadmap](docs/roadmap.md) | Milestones, measured against those goals |
+| [Troubleshooting](docs/troubleshooting.md) | Stale figures, missing quota, the loop file not changing |
+| [Configuration](docs/configuration.md) | Settings, thresholds, and the App Group trade-off |
+| [Contributing](CONTRIBUTING.md) | Layout, tests, and the rules worth knowing before changing behaviour |
+| [Security](SECURITY.md) | What Whip reads and writes, and how to report a vulnerability |
 
-## Contributing
+## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). What Whip is for, and what it deliberately is not, is in [SUCCESS.md](SUCCESS.md).
+```bash
+make test     # WhipKit suite + statusline bridge, no Xcode needed
+make build    # Release build
+make check    # the above, plus the secret/PII scan
+make hooks    # install the local secret-scan git hooks
+make help     # everything else
+```
+
+`WhipKit` is the Foundation-only domain layer — every decision and every parse —
+packaged so the suite runs with the Swift toolchain alone. The tests read the
+real `templates/*.md`, so they fail if the shipped instructions drift from what
+they promise, and `scripts/test-statusline.sh` exercises the bash bridge the way
+Claude Code does.
+
+Layout and invariants: [docs/architecture.md](docs/architecture.md).
 
 ## Licence
 
 MIT — see [LICENSE](LICENSE).
+
+<p align="center">
+  <img src="docs/assets/whip-mark.svg" width="28"><br>
+  <sub><strong>Whip</strong> · Automation, harnessed.</sub>
+</p>

@@ -4,27 +4,58 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  core:
+    name: WhipKit + shell
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift version
+        run: swift --version
+
+      # WhipKit is Foundation-only; its tests are a plain executable, so this
+      # needs no Xcode project and no XCTest bundle.
+      - name: WhipKit tests
+        run: swift run WhipKitTests
+
+      # Half the product is bash, and its failure modes are silent.
+      - name: Statusline bridge tests
+        run: ./scripts/test-statusline.sh
+
+      - name: Shellcheck
+        run: |
+          brew install shellcheck
+          shellcheck scripts/*.sh
+
+      - name: Installer dry run
+        run: ./scripts/uninstall.sh --dry-run
+
+      # The boundary CONTRIBUTING states in prose, enforced.
+      - name: WhipKit stays UI-free
+        run: |
+          if grep -rlE '^import (SwiftUI|AppKit|WidgetKit)' Sources/WhipKit; then
+            echo "::error::WhipKit must stay Foundation-only — move UI code to Sources/Whip"
+            exit 1
+          fi
+          echo "WhipKit imports no UI framework"
+
+  app:
+    name: App build
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
       # XcodeGen emits the current project format (objectVersion 77), which
-      # needs Xcode 16.3 or newer. An older Xcode fails with "future Xcode
-      # project file format" before it compiles anything.
+      # needs Xcode 16.3+. An older Xcode fails before compiling anything.
       - name: Select Xcode
         run: |
           set -euo pipefail
-          ls /Applications | grep -i '^Xcode' || true
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
-          swift --version
-
-      # WhipCore is Foundation-only and its tests are a plain executable, so
-      # this needs no Xcode project and no XCTest bundle.
-      - name: Run WhipCore tests
-        run: swift run WhipCoreTests
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -32,9 +63,14 @@ jobs:
       - name: Generate the Xcode project
         run: xcodegen generate
 
-      # The app target pulls in SwiftUI, AppKit and WidgetKit, so building it
-      # is what proves the UI layer and the bundled templates are wired up.
-      #
+      # The app icon is generated from the brand geometry; regenerating it in
+      # CI proves the generator still runs and the committed set is current.
+      - name: Regenerate the app icon
+        run: |
+          swift scripts/make-app-icon.swift
+          git diff --exit-code Sources/Resources/Assets.xcassets \
+            || { echo "::error::the committed app icon differs from the generator output"; exit 1; }
+
       # Run xcodebuild directly. Piping it through a formatter makes the step's
       # exit code the formatter's, so a failing build reports success — which is
       # exactly what happened the first time this workflow ran.
@@ -47,15 +83,32 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY=""
 
-      # Proves the two templates are actually inside the built bundle. Without
-      # them the app compiles but cannot write a loop file at runtime.
-      - name: Check the templates were bundled
+      # A bundle can compile perfectly and still be unable to write a loop file
+      # or show a widget. Assert the parts that only exist at runtime.
+      - name: Check the built bundle
         run: |
           set -euo pipefail
           app="$(find ~/Library/Developer/Xcode/DerivedData -name 'Whip.app' -type d -print -quit)"
-          test -n "$app" || { echo "no built Whip.app found"; exit 1; }
+          test -n "$app" || { echo "::error::no built Whip.app found"; exit 1; }
+
           for template in loop-active.md loop-resting.md; do
             test -f "$app/Contents/Resources/$template" \
-              || { echo "missing from bundle: $template"; exit 1; }
+              || { echo "::error::missing from bundle: $template"; exit 1; }
             echo "bundled: $template"
           done
+
+          plist="$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$plist")" = "true" \
+            || { echo "::error::LSUIElement missing — the app would show a Dock icon"; exit 1; }
+          echo "LSUIElement: true"
+
+          test -f "$app/Contents/Resources/AppIcon.icns" \
+            || { echo "::error::no app icon in the bundle"; exit 1; }
+          echo "app icon present"
+
+          widget="$app/Contents/PlugIns/Whip Widget.appex"
+          test -d "$widget" || { echo "::error::widget extension not embedded"; exit 1; }
+          point="$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$widget/Contents/Info.plist")"
+          test "$point" = "com.apple.widgetkit-extension" \
+            || { echo "::error::widget has no WidgetKit extension point — it would never appear"; exit 1; }
+          echo "widget extension point: $point"
