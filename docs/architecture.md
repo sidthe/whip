@@ -87,6 +87,7 @@ write do not.
 | State | Written by | Read by |
 |---|---|---|
 | `~/.claude/whip-rate-limits.json` | the bash bridge | `OfficialRateLimitState` |
+| — its `quota_source` | the bash bridge | `OfficialRateLimitState.Reading.noQuota` |
 | `~/.claude/loop.md` | `LoopFileController` | Claude Code |
 | `usage-snapshot.json` | `SnapshotStore` (app) | the widget |
 | `UserDefaults` | `MonitorSettings`, `UsageStore` | both |

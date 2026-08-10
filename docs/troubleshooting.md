@@ -29,6 +29,28 @@ echo '{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":9999999999}}
 
 That last command should print `5h: 42%` and write `~/.claude/whip-rate-limits.json`.
 
+## Whip says "No plan quota" and never shows a percentage
+
+Also working as intended. Claude Code publishes 5-hour and weekly windows only
+for Claude plan accounts; a session billed through the Anthropic API has none,
+so there is no percentage to show and no window for Whip to guard. The loop
+keeps working until you turn it off.
+
+To confirm which one Whip thinks you are:
+
+```bash
+jq '.quota_source' ~/.claude/whip-rate-limits.json   # "subscription" or "none"
+```
+
+If that says `none` and you *are* on a plan, the usual cause is an
+`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` exported in the shell Claude Code
+was started from — in which case Claude Code really is billing that key, and
+Whip is right. Check with:
+
+```bash
+env | grep -c -E '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN)='
+```
+
 ## The loop file isn't changing
 
 ```bash

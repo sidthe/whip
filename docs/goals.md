@@ -44,6 +44,13 @@ skip anything needing a decision from the user rather than guess.
 - **Not an accurate billing tool.** The cost figure is an estimate from
   transcripts against a locally editable price table. Anyone who needs real
   numbers should read their invoice.
+- **Not a governor of API-billed usage.** Claude Code publishes quota windows
+  only for plan accounts. On an API key, Bedrock or Vertex there is no window to
+  guard, so S1 and S2 are unmeasurable and Whip does not pretend otherwise: it
+  says there is no plan quota and leaves the loop working. A spend cap is the
+  obvious substitute and is deliberately not built, because it would rest the
+  loop on the local cost estimate — a number that cannot know the rate being
+  billed.
 - **Not a scheduler.** Whip does not start Claude, run loops, or decide when a
   tick happens. It changes what the tick reads.
 - **Not a task queue.** It does not poll GitHub, rank issues, or track work.

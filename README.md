@@ -108,6 +108,13 @@ Quota figures appear after Claude Code's **next response** — the bridge only r
 while a session is alive. Until then Whip shows a local estimate and says so,
 rather than presenting an old number as current.
 
+**The quota guard needs a Claude plan.** Claude Code reports 5-hour and weekly
+windows only for subscription accounts. If you are billed through the Anthropic
+API — an API key, `apiKeyHelper`, Bedrock or Vertex — there are no windows,
+Whip says **No plan quota** instead of a percentage, and the loop runs until you
+stop it. Everything else still works: the loop file, the switch, the token and
+cost figures. See [configuration](docs/configuration.md#accounts-with-no-plan-quota).
+
 <details>
 <summary>Prefer to do it by hand?</summary>
 
