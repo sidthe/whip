@@ -79,6 +79,16 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         return min(max(officialUsagePercentage / 100, 0), 1)
     }
 
+    /// 0...1 of the week consumed, or nil when Claude Code reported none.
+    ///
+    /// Same rule as `quotaFraction`: never derived from anything but the weekly
+    /// figure itself, and gated by the engine on the weekly window still being
+    /// the current one.
+    var weeklyFraction: Double? {
+        guard let officialWeeklyUsagePercentage else { return nil }
+        return min(max(officialWeeklyUsagePercentage / 100, 0), 1)
+    }
+
     /// What the menu bar shows beside the mark.
     ///
     /// Usage while there is budget to spend. A time appears only once the

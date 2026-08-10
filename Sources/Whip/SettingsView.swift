@@ -1,6 +1,38 @@
 import SwiftUI
 import AppKit
 
+/// Brings the window hosting it to the front, and Whip with it.
+///
+/// Whip is an accessory app: it has no Dock icon, so opening Settings does not
+/// activate it and the window arrives behind whatever the user was looking at —
+/// on another Space, entirely invisible. Activating has to happen from inside
+/// the window's own lifecycle rather than at the call site, because there are
+/// two of those (`SettingsLink` on macOS 14+, and the `showPreferencesWindow:`
+/// fallback below it) and only one of them is under our control.
+private struct WindowBringsItselfForward: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        // The view has no window yet during makeNSView; one run loop turn later
+        // it does.
+        DispatchQueue.main.async { bringForward(view.window) }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        // Reopening Settings reuses the window and this view, so the same work
+        // has to happen again — onAppear alone does not fire reliably for a
+        // window that was only ordered out.
+        DispatchQueue.main.async { bringForward(view.window) }
+    }
+
+    private func bringForward(_ window: NSWindow?) {
+        guard let window else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.makeKeyAndOrderFront(nil)
+    }
+}
+
 /// Settings applies changes immediately, the way macOS settings normally do.
 ///
 /// The previous version was a single `Form` of `LabeledContent` rows with
@@ -19,7 +51,12 @@ struct SettingsView: View {
             estimateSection
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 600)
+        // Width only. Pinning the height to 600 left the content — which
+        // measures 632 — scrolling by the 32pt it was short, with the last
+        // footer line clipped. Unpinned, the Settings scene sizes the window to
+        // whatever the current state actually needs.
+        .frame(width: 520)
+        .background(WindowBringsItselfForward())
         .onAppear { launchAtLogin.refresh() }
     }
 

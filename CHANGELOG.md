@@ -5,7 +5,20 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- The popover's ring now shows the week as well: the outer ring is the 5-hour
+  window, the inner one the week, each tinted by how close it is to resting the
+  loop. A comfortable 5-hour figure beside a week that is nearly gone is now
+  visible at a glance instead of being a row people read past
+  ([#16](https://github.com/sidthe/whip/issues/16)).
+
 ### Fixed
+- Settings opens in front. Whip is an accessory app, so opening Settings did not
+  activate it and the window arrived behind whatever was already there — or on
+  another Space, invisible ([#14](https://github.com/sidthe/whip/issues/14)).
+- Settings no longer scrolls when it does not need to. The view pinned itself to
+  600pt while its content measured 632, so it scrolled by exactly the amount it
+  was short and clipped the last line ([#15](https://github.com/sidthe/whip/issues/15)).
 - The loop no longer resumes 15 minutes into a window it had already spent.
   Whip rested at 100%, Claude went quiet, the reading aged out, and the loop was
   told to work again with the window still gone — the exact failure the app

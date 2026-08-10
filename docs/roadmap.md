@@ -199,6 +199,39 @@ milestone undoing. The resume time is the actionable figure and it is shown.
 
 The suite stands at 186 checks: 159 in WhipKit, 27 in the statusline bridge.
 
+## M9 — Two windows, one glance · shipped
+
+The popover's ring showed the 5-hour window and ignored the week, which was
+already captured, already rested the loop at its own threshold, and already had
+a row. The case that mattered was the one the rows are read past: a comfortable
+5-hour figure beside a week nearly gone, with the ring saying "plenty".
+
+Two concentric rings now, activity-ring style — radius carries the timescale,
+the rows carry the labels. The weekly ring deliberately does not follow
+`loopState`: a loop resting because the 5-hour window is spent must not paint
+the week red while the week is barely touched, so its tint is its own distance
+from its own threshold.
+
+Two Settings defects went with it. The window opened behind whatever was in
+front, because an accessory app is not activated by opening a window; it now
+activates and orders itself forward from inside the window's own lifecycle,
+since there are two open paths and only one of them is ours. And the view pinned
+itself to 600pt while its content measures 632, so it scrolled by exactly the
+32pt it was short, clipping the last footer line. Unpinned, the scene sizes the
+window to whatever the current state needs.
+
+**Measured:** no criterion moves — this is presentation, not decision. S3 holds:
+the weekly arc is drawn from the weekly figure or not at all, never from the
+5-hour one standing in. The suite stands at 189 checks: 162 in WhipKit, 27 in
+the bridge.
+
+Honestly recorded: the front-ordering fix is verified at the mechanism level —
+the view, hosted in a real window ordered in behind an active TextEdit, takes
+key and activates its app — but *not* end to end through the shipping app's
+menu-bar path. Screen capture is unavailable in the environment it was built in,
+and driving the status item over the accessibility API proved unreliable enough
+to terminate the app twice. It wants one look on a real desktop.
+
 ## Next
 
 - Tag `v0.1.0` and make the repository public. The gates are green: 135 checks
