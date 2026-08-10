@@ -96,6 +96,17 @@ func writeNoQuota(_ home: URL, capturedAt: Date) throws {
     .write(to: directory.appendingPathComponent(OfficialRateLimitState.stateFilename))
 }
 
+section("home-directory abbreviation")
+
+let fakeHome = URL(fileURLWithPath: "/Users/sam")
+equal("/Users/sam/.claude/loop.md".abbreviatingHomeDirectory(home: fakeHome), "~/.claude/loop.md",
+      "a path under home is abbreviated, so no screenshot carries an account name")
+equal("/Users/sam".abbreviatingHomeDirectory(home: fakeHome), "~", "the home directory itself is a tilde")
+equal("/Users/samantha/.claude".abbreviatingHomeDirectory(home: fakeHome), "/Users/samantha/.claude",
+      "a longer name that merely starts the same is left alone")
+equal("/opt/whip".abbreviatingHomeDirectory(home: fakeHome), "/opt/whip",
+      "a path outside home is untouched")
+
 // MARK: - Loop state decision
 
 section("LoopFileController.decide")
@@ -834,7 +845,7 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 162
+let expectedChecks = 166
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

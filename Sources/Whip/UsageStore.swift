@@ -220,7 +220,9 @@ final class UsageStore: ObservableObject {
             do {
                 let changed = try LoopFileController.write(
                     decision, resumeAt: reading.state?.fiveHourResetAt)
-                loopFileMessage = changed ? "Wrote \(LoopFileController.fileURL.path)" : "Already up to date."
+                loopFileMessage = changed
+                    ? "Wrote \(LoopFileController.fileURL.path.abbreviatingHomeDirectory())"
+                    : "Already up to date."
             } catch {
                 loopFileMessage = UsageEngine.describe(error)
             }
