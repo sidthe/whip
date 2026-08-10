@@ -32,11 +32,11 @@ Whip puts a rein on it.
                                                    │
                                                    ▼
                                         ┌──────────────────┐
-                                        │       Whip       │──▶ quota < 85%  loop.md = WORKING
-                                        │    (menu bar)    │
-                                        └──────────────────┘──▶ quota ≥ 85%  loop.md = RESTING
-                                                   │
-                                                   ▼
+                                        │       Whip       │──▶ 5-hour < 85%   loop.md = WORKING
+                                        │    (menu bar)    │    weekly  < 95%
+                                        └──────────────────┘──▶ either spent   loop.md = RESTING
+                                                   │                           until that window
+                                                   ▼                           actually resets
                                          ~/.claude/loop.md
                                                    │
                                                    ▼
@@ -45,6 +45,25 @@ Whip puts a rein on it.
 
 Whip never starts Claude, never runs a loop, and never touches the network. It
 changes one file, and that file changes what the next tick does.
+
+## What it does
+
+- **Watches both windows** — the rolling 5 hours and the week — using Claude
+  Code's own figures, captured locally. No estimate stands in for them.
+- **Rests before the wall.** At 85% of the 5-hour window, or 95% of the week,
+  `~/.claude/loop.md` switches to the resting text before the next tick fires.
+- **Restarts by itself** when the window refills. No click, no reminder.
+- **Holds the rest through a spent window**, even after Claude goes quiet and
+  stops reporting. Usage cannot fall inside a window that is still running, so a
+  reading that has aged still governs until the reset instant it named.
+- **Never shows a figure it cannot stand behind.** A percentage from a window
+  that has ended is withheld, not captioned. So is one that is merely old.
+- **Says when there is nothing to guard.** On an API key, Bedrock or Vertex
+  there are no windows at all, and Whip tells you that instead of pretending to
+  wait for data that is never coming.
+- **Hands you the override** — one switch forces resting whatever the quota says.
+- **A widget** for loop state and burn rate without opening anything.
+- **No network, ever.** One file changes, in your home directory.
 
 ## The mark
 
@@ -69,12 +88,23 @@ Same mark, two states, one glance — in the menu bar, in the widget, and in the
 loop file itself.
 
 <p align="center">
-  <img src="docs/assets/screenshot-popover.png" alt="Whip's menu-bar popover showing quota and loop state" width="330">
+  <img src="docs/assets/screenshot-popover.png" alt="Whip's menu-bar popover showing quota and loop state" width="340">
 </p>
 
 Two dials, two timescales: the rolling 5-hour window and the week. Each carries
 its own figure and its own colour for how close *it* is to resting the loop, so
 a comfortable five hours beside a week that is nearly gone reads at a glance.
+
+## What it looks like
+
+| The week is going | Resting | Billed through the API |
+|:--:|:--:|:--:|
+| <img src="docs/assets/screenshot-popover-weekly.png" width="250" alt="Plenty of the 5-hour window left, 96% of the week gone"> | <img src="docs/assets/screenshot-popover-resting.png" width="250" alt="Resting: the 5-hour window spent, resting until it resets"> | <img src="docs/assets/screenshot-popover-no-quota.png" width="250" alt="No plan quota: one dial marked with an infinity glyph"> |
+| Five hours of room and the week nearly gone — the case a row of text gets read past. | The 5-hour window is spent. The week is barely touched, so its dial stays calm. | No windows exist to guard. Whip says so in plain type and leaves the loop running. |
+
+| Settings | Widget |
+|:--:|:--:|
+| <img src="docs/assets/screenshot-settings.png" width="380" alt="Whip's settings window"> | <img src="docs/assets/screenshot-widget.png" width="180" alt="The Whip widget showing loop state and quota"> |
 
 ## Getting started
 
@@ -111,8 +141,8 @@ open -a Whip
 ```
 
 Quota figures appear after Claude Code's **next response** — the bridge only runs
-while a session is alive. Until then Whip shows a local estimate and says so,
-rather than presenting an old number as current.
+while a session is alive. Until then the dials show an em dash and Whip says what
+it is waiting for. It never fills the gap with an estimate.
 
 **The quota guard needs a Claude plan.** Claude Code reports 5-hour and weekly
 windows only for subscription accounts. If you are billed through the Anthropic
@@ -166,13 +196,28 @@ you choose which one is being worked on simply by starting the loop there.
 
 | Control | What it does |
 |---|---|
+| **The two dials** | The real figures from Claude Code — the rolling 5-hour window and the week — each shown only while it describes a window that is still running. |
 | **Autonomous Loop** switch | Off forces the resting state whatever the quota says. On returns control to the quota. |
-| **5-hour / weekly quota** | The real figures from Claude Code, shown only while they describe a window that is still running. A finished window's figure is withheld, not dressed up with a caption. |
-| **Loop** row | Which state the file is in right now, and why. |
+| **Reason line** | Why the loop file says what it says: "5-hour quota at 62% — working", "resting until 19:49". |
+| **Resets** | When the current 5-hour window refills. Absent rather than dashed when there is no such time. |
 | **Refresh** | Re-read immediately instead of waiting out the interval. |
 
 **From Settings:** turn off *Manage `~/.claude/loop.md`* to leave the file alone
-entirely, point Whip at a different transcripts directory, or hit **Write now**.
+entirely, point Whip at a different transcripts directory, start Whip at login,
+or hit **Write now**.
+
+### When Whip is not sure, it says which kind of not sure
+
+A monitor that guesses is worse than no monitor. Each of these is a distinct
+state with its own wording, and none of them is dressed up as a live reading:
+
+| State | What you see | What the loop does |
+|---|---|---|
+| **Live** | Both dials, with figures | Works, or rests at 85% / 95% |
+| **Holding** | No figure, "5-hour quota was at 100% 20m ago — resting until 19:49" | Keeps resting until that window actually resets — usage cannot fall inside a window that is still running |
+| **Rolled over** | "The 5-hour window has rolled over — waiting for Claude Code's first reading of the new one" | Works. The finished window's percentage is withheld, not shown as current |
+| **No plan quota** | One dial, infinity glyph, "billed through the Anthropic API" | Works. There is no window to guard |
+| **Nothing yet** | An em dash and how old the last reading was | Works. Unknown never blocks work |
 
 ## Configuration
 
@@ -181,8 +226,11 @@ entirely, point Whip at a different transcripts directory, or hit **Write now**.
 | Rest threshold, 5-hour | `LoopFileController.fiveHourPauseThreshold` | 85% |
 | Rest threshold, weekly | `LoopFileController.weeklyPauseThreshold` | 95% |
 | Reading freshness limit | `OfficialRateLimitState.maximumAge` | 900s |
+| Longest hold on a stale reading | `LoopFileController.fiveHourHoldLimit` / `weeklyHoldLimit` | 5h / 7d |
 | Refresh interval | `UsageStore` | 15s |
 | Transcripts directory | Settings | `~/.claude/projects` |
+| Start at login | Settings | off |
+| Manage the loop file | Settings | on |
 | Loop file | not configurable | `~/.claude/loop.md` |
 
 The instructions Claude actually receives are
@@ -206,20 +254,26 @@ All state stays in `~/.claude` and the app's own container.
 | [Goals](docs/goals.md) | What success means, and the explicit non-goals |
 | [Roadmap](docs/roadmap.md) | Milestones, measured against those goals |
 | [Troubleshooting](docs/troubleshooting.md) | Stale figures, missing quota, the loop file not changing |
-| [Configuration](docs/configuration.md) | Settings, thresholds, and the App Group trade-off |
+| [Configuration](docs/configuration.md) | Settings, thresholds, accounts with no plan quota, and the App Group trade-off |
+| [Specs](docs/specs) | The written concept behind each non-trivial change, including what was rejected |
 | [Contributing](CONTRIBUTING.md) | Layout, tests, and the rules worth knowing before changing behaviour |
 | [Security](SECURITY.md) | What Whip reads and writes, and how to report a vulnerability |
 
 ## Development
 
 ```bash
-make test     # 135 checks: WhipKit suite + statusline bridge, no Xcode needed
+make test     # 189 checks: WhipKit suite + statusline bridge, no Xcode needed
 make build    # Release build
 make lint     # shellcheck the scripts, exactly as CI does
 make check    # the above, plus shellcheck and the secret/PII scan
+make ui       # render every screen and state to .build/ui for design review
 make hooks    # install the local secret-scan git hooks
 make help     # everything else
 ```
+
+The screenshots in this file come out of `make ui`, which draws the real views
+offscreen — every state, including the ones that are hard to reach on purpose,
+like a spent window or an account with no quota at all.
 
 The suite is an executable target rather than an XCTest bundle, so it runs
 without Xcode — which also means `swift test` reports "no tests found". Use
