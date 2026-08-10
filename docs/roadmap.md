@@ -48,8 +48,9 @@ verified by test.
 
 ## M5 — First open-source release · shipped
 
-MIT licence, contributing guide, a 57-check test suite runnable with the Swift
-toolchain alone, and CI running both the tests and a real `xcodebuild`.
+MIT licence, contributing guide, a test suite of 57 checks at the time —
+runnable with the Swift toolchain alone — and CI running both the tests and a
+real `xcodebuild`.
 
 **Measured:** S1–S7 are covered by automated checks except S5, which is
 structural — the app makes no network calls at all. CI now builds the app for
@@ -62,9 +63,71 @@ step took the formatter's exit code. A green tick that cannot go red is worse
 than no CI. Fixed, and the build failure it had been hiding — a project format
 newer than the runner's Xcode — fixed with it.
 
+## M6 — One writer, one window · shipped
+
+The quota display flapped between 96% and 69% and the reset time jumped with
+it. Three rounds of fixes in the app did not stop it, because the cause was not
+in the app.
+
+Removed first: the fabrications. `usageFraction` fell back to the local
+transcript estimate whenever no live official reading existed, and that estimate
+runs several hundred times its reference figure on a normal day, so it clamped
+to a hard 100%. `resetAt` fell back to a locally computed daily boundary
+unrelated to Claude's 5-hour window. Both now go to nil and show an em dash, and
+the two settings that fed them — an invented token limit and a reset hour —
+were deleted, because neither was ever the user's to set.
+
+That was necessary and not sufficient. The alternation was in the bridge file
+itself:
+
+    12:05:44  used=96%  resets=10:10   <- a window that ended two hours ago
+    12:05:45  used=69%  resets=15:40   <- the live window
+    12:05:59  used=96%  resets=10:10
+
+Every Claude Code session runs the statusline bridge, and a session reports the
+limits it last knew — the previous window's figures, stamped with the current
+time. Two sessions take turns overwriting one file. No freshness check can catch
+this: both writes are seconds old. Every earlier fix assumed a single writer.
+
+The window now identifies itself. `five_hour_resets_at` only moves forward, so a
+payload naming an earlier reset belongs to an older window and is dropped;
+within a window usage only grows, so the higher figure wins. Sixteen checks in
+`scripts/test-statusline.sh` pin it.
+
+Two corrections along the way are worth recording, both self-inflicted. A switch
+of every surface to "tokens left" was reverted to usage percentage. And treating
+an elapsed reset instant as invalidating the whole reading blanked the display
+for as long as the lag lasted — observed 75 minutes past a rollover, alongside a
+capture one second old — leaving the app claiming it was waiting for data it
+already had. An elapsed reset now invalidates only the reset *time*, which is
+the part that is actually wrong.
+
+The widget also worked for the first time. `install.sh` built with
+`CODE_SIGNING_ALLOWED=NO`, which produces an ad-hoc signature carrying no
+entitlements, so the App Group was stripped and WidgetKit never registered the
+extension — it could not have appeared in the gallery from any install this
+script had ever performed. Signing is now on by default. A second defect sat
+behind it: the team id was read from the parenthesised value in the signing
+certificate's common name, which is the certificate id, not the team. The team
+is the OU, so the build asked for a team that does not exist while valid
+profiles sat under the real one.
+
+**Measured:** S3 met, and this time at the source — no figure is derived from a
+different measurement than the one it claims to be, and a stale window is
+rejected before it reaches the app rather than being filtered after. S4 held
+through the change: an unusable reset instant costs the reset row, never the
+loop, verified by test. S5 unchanged — the bridge still writes rate-limit
+metadata only.
+
+The suite now stands at 135 checks: 119 in WhipKit, 16 in the statusline bridge.
+
 ## Next
 
-- Tag `v0.1.0` and make the repository public.
-- Screenshots in the README.
+- Tag `v0.1.0` and make the repository public. The gates are green: 135 checks
+  pass, the secret/PII scan is clean across tracked files and the full history,
+  and `install.sh` completes on a machine signing for the first time.
 - Decide whether the local cost estimate earns its place, or whether the app
-  should show quota and loop state only.
+  should show quota and loop state only. M2 through M6 were one long argument
+  against showing numbers that look authoritative and are not; the cost figure
+  is the last one left, it cannot know the plan being billed, and it undercounts
+  whenever a model has no price set.
