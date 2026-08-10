@@ -43,26 +43,23 @@ struct UsagePopoverView: View {
                 MetricRow("Messages", store.snapshot.messages.formatted(), "bubble.left.and.bubble.right")
                 MetricRow("Estimated cost", store.snapshot.estimatedCostUSD.formatted(.currency(code: "USD")), "dollarsign.circle")
                 MetricRow("Resets", store.snapshot.resetAt.formatted(date: .omitted, time: .shortened), "timer")
-                MetricRow(queueTitle, store.snapshot.queueStatus.displayName, store.snapshot.queueStatus.iconName)
+                MetricRow("Loop", store.snapshot.loopState.displayName, store.snapshot.loopState.iconName)
             }
 
-            // With more than one project the aggregate alone is ambiguous —
-            // "GitHub issue available" in which repo?
-            if store.snapshot.projects.count > 1 {
-                VStack(spacing: 4) {
-                    ForEach(store.snapshot.projects) { project in
-                        HStack {
-                            Image(systemName: project.status.iconName)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 14)
-                            Text(project.name).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Text(project.status.displayName).foregroundStyle(.secondary)
-                        }
-                        .font(.caption)
-                        .help(project.path)
-                    }
-                }
+            // A stale percentage must never be shown as though it were current.
+            if let caption = store.snapshot.quotaAge.caption() {
+                Label(caption, systemImage: "clock.badge.exclamationmark")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+
+            if !store.snapshot.loopStateReason.isEmpty {
+                Text(store.snapshot.loopStateReason)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if let loopFileError = store.loopFileError {
+                Label(loopFileError, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.red)
             }
 
             Divider()
@@ -104,11 +101,6 @@ struct UsagePopoverView: View {
             return store.snapshot.tokens.formatted()
         }
         return "\(store.snapshot.tokens.formatted()) / \(store.snapshot.tokenLimit.formatted())"
-    }
-
-    private var queueTitle: String {
-        let count = store.snapshot.projects.count
-        return count > 1 ? "Queue (\(count) projects)" : "Queue"
     }
 
     @ViewBuilder

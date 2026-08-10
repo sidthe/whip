@@ -14,11 +14,40 @@ struct UsageSnapshot: Codable, Equatable {
     var officialUsagePercentage: Double?
     var officialWeeklyUsagePercentage: Double?
     var officialWeeklyResetAt: Date?
-    /// The most urgent status across all projects. Kept as a flat field so an
-    /// older widget build still decodes a snapshot written by a newer app.
-    var queueStatus: QueueStatus = .notConfigured
-    var queueUpdatedAt: Date?
-    var projects: [ProjectQueueState] = []
+    /// What `~/.claude/loop.md` currently tells Claude to do.
+    var loopState: LoopState = .active
+    /// Why it says that, in words — "5-hour quota at 91%, resting until 02:30".
+    var loopStateReason: String = ""
+    /// Whether the quota figures are a live measurement. Without this the UI
+    /// showed a frozen percentage from hours ago as though it were current.
+    var quotaAge: QuotaAge = .missing
+
+    enum QuotaAge: Codable, Equatable {
+        case live
+        case stale(capturedAt: Date)
+        case missing
+
+        var isLive: Bool { self == .live }
+
+        /// Short caption for the UI. Nil when the data is live and needs none.
+        func caption(now: Date = .now) -> String? {
+            switch self {
+            case .live:
+                nil
+            case .stale(let capturedAt):
+                "Last seen \(Self.elapsed(since: capturedAt, now: now)) ago — Claude Code is not running, so this is not current"
+            case .missing:
+                "No quota data yet — send one Claude message to populate it"
+            }
+        }
+
+        private static func elapsed(since: Date, now: Date) -> String {
+            let seconds = Int(max(0, now.timeIntervalSince(since)))
+            if seconds < 3600 { return "\(max(1, seconds / 60))m" }
+            let hours = seconds / 3600
+            return hours < 48 ? "\(hours)h" : "\(hours / 24)d"
+        }
+    }
 
     enum Provenance: String, Codable { case official, localEstimate = "local_estimate", unknown }
 
@@ -30,71 +59,27 @@ struct UsageSnapshot: Codable, Equatable {
 
 }
 
-struct ProjectQueueState: Codable, Equatable, Identifiable {
-    var path: String
-    var status: QueueStatus = .notConfigured
-    var updatedAt: Date?
-    var isLocked: Bool = false
-    var resumeAt: Date?
-    var harnessInstalled: Bool = false
-    /// Set when the folder is missing or the lock could not be read.
-    var failure: String?
-
-    var id: String { path }
-    var name: String { (path as NSString).lastPathComponent }
-}
-
-enum QueueStatus: String, Codable {
-    case rateLimited = "RATE_LIMITED"
-    case budgetExhausted = "BUDGET_EXHAUSTED"
-    case localWorkPending = "LOCAL_WORK_PENDING"
-    case githubIssueAvailable = "GITHUB_ISSUE_AVAILABLE"
-    case idle = "IDLE"
-    /// Written by pre-BUDGET_EXHAUSTED harnesses. Still decoded so an old state
-    /// file left in a project does not read as "not configured".
-    case backoff = "BACKOFF"
-    case notConfigured = "NOT_CONFIGURED"
+/// The two states `~/.claude/loop.md` can be in, plus the case where Whip has
+/// been told to leave the file alone.
+enum LoopState: String, Codable {
+    case active = "ACTIVE"
+    case resting = "RESTING"
+    case unmanaged = "UNMANAGED"
 
     var displayName: String {
         switch self {
-        case .rateLimited: "Paused by Whip"
-        case .budgetExhausted: "Quota spent"
-        case .localWorkPending: "Local work pending"
-        case .githubIssueAvailable: "GitHub issue available"
-        case .idle: "Idle"
-        case .backoff: "Backoff active"
-        case .notConfigured: "Not configured"
+        case .active: "Working"
+        case .resting: "Resting"
+        case .unmanaged: "Not managed"
         }
     }
 
     var iconName: String {
         switch self {
-        case .idle: "moon"
-        case .githubIssueAvailable: "exclamationmark.circle"
-        case .localWorkPending: "hammer"
-        case .rateLimited: "pause.circle"
-        case .budgetExhausted: "gauge.with.dots.needle.100percent"
-        case .backoff: "exclamationmark.triangle"
-        case .notConfigured: "questionmark.circle"
+        case .active: "bolt.fill"
+        case .resting: "moon.zzz.fill"
+        case .unmanaged: "questionmark.circle"
         }
-    }
-
-    /// Most urgent first. The menu bar shows one line for any number of
-    /// projects, so it must show the one the user would act on.
-    private var urgency: Int {
-        switch self {
-        case .githubIssueAvailable: 0
-        case .localWorkPending: 1
-        case .budgetExhausted: 2
-        case .rateLimited: 3
-        case .backoff: 4
-        case .idle: 5
-        case .notConfigured: 6
-        }
-    }
-
-    static func mostUrgent(of statuses: [QueueStatus]) -> QueueStatus {
-        statuses.min { $0.urgency < $1.urgency } ?? .notConfigured
     }
 }
 

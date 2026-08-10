@@ -2,75 +2,58 @@ import Foundation
 
 struct MonitorSettings: Codable, Equatable {
     var claudeProjectsPath: String
-    /// Every project Whip guards. The 5-hour window is one global budget, so
-    /// guarding a single "current" project would leave the others unwatched
-    /// while still reporting the same percentage.
-    var projectPaths: [String]
+    /// Whether Whip writes `~/.claude/loop.md`. Off leaves whatever is there
+    /// untouched, for anyone who would rather manage it by hand.
+    var managesLoopFile: Bool
     var tokenLimit: Int
     var resetHour: Int
     var pricing: [String: ModelPrice]
 
     private enum CodingKeys: String, CodingKey {
-        case claudeProjectsPath, projectPaths, tokenLimit, resetHour, pricing
-        case projectPath // pre-multi-project installs
+        case claudeProjectsPath, managesLoopFile, tokenLimit, resetHour, pricing
     }
 
     init(
         claudeProjectsPath: String,
-        projectPaths: [String],
+        managesLoopFile: Bool,
         tokenLimit: Int,
         resetHour: Int,
         pricing: [String: ModelPrice]
     ) {
         self.claudeProjectsPath = claudeProjectsPath
-        self.projectPaths = projectPaths
+        self.managesLoopFile = managesLoopFile
         self.tokenLimit = tokenLimit
         self.resetHour = resetHour
         self.pricing = pricing
     }
 
+    /// Every field falls back individually.
+    ///
+    /// Decoding used to be all-or-nothing: one renamed or missing key threw,
+    /// `load()` swallowed it, and *every* setting silently reverted to its
+    /// default — which is how a configured transcripts path disappears across
+    /// an upgrade. A schema change must cost at most the fields it touched.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        claudeProjectsPath = try container.decode(String.self, forKey: .claudeProjectsPath)
-        tokenLimit = try container.decode(Int.self, forKey: .tokenLimit)
-        resetHour = try container.decode(Int.self, forKey: .resetHour)
-        pricing = try container.decode([String: ModelPrice].self, forKey: .pricing)
-
-        // Migrate the single-project key. Decoding must not lose the project a
-        // user already configured, or the breaker silently stops guarding it.
-        if let paths = try container.decodeIfPresent([String].self, forKey: .projectPaths) {
-            projectPaths = MonitorSettings.normalize(paths)
-        } else if let legacy = try container.decodeIfPresent(String.self, forKey: .projectPath) {
-            projectPaths = MonitorSettings.normalize([legacy])
-        } else {
-            projectPaths = []
-        }
-    }
-
-    /// Written explicitly because `projectPath` is a decode-only compatibility
-    /// key with no stored property. Encoding omits it, so the first save after
-    /// an upgrade migrates the stored settings forward for good.
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(claudeProjectsPath, forKey: .claudeProjectsPath)
-        try container.encode(projectPaths, forKey: .projectPaths)
-        try container.encode(tokenLimit, forKey: .tokenLimit)
-        try container.encode(resetHour, forKey: .resetHour)
-        try container.encode(pricing, forKey: .pricing)
-    }
-
-    /// Drop blanks and duplicates while preserving the order the user added them.
-    static func normalize(_ paths: [String]) -> [String] {
-        var seen = Set<String>()
-        return paths
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        let fallback = MonitorSettings.defaults
+        claudeProjectsPath = (try? container.decodeIfPresent(String.self, forKey: .claudeProjectsPath))
+            .flatMap { $0 } ?? fallback.claudeProjectsPath
+        tokenLimit = (try? container.decodeIfPresent(Int.self, forKey: .tokenLimit))
+            .flatMap { $0 } ?? fallback.tokenLimit
+        resetHour = (try? container.decodeIfPresent(Int.self, forKey: .resetHour))
+            .flatMap { $0 } ?? fallback.resetHour
+        pricing = (try? container.decodeIfPresent([String: ModelPrice].self, forKey: .pricing))
+            .flatMap { $0 } ?? fallback.pricing
+        // Earlier versions stored projectPath / projectPaths for the per-project
+        // harness. Both are obsolete and are ignored rather than migrated.
+        managesLoopFile = (try? container.decodeIfPresent(Bool.self, forKey: .managesLoopFile))
+            .flatMap { $0 } ?? true
     }
 
     static let defaults = MonitorSettings(
         claudeProjectsPath: FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/projects").path,
-        projectPaths: [],
+        managesLoopFile: true,
         tokenLimit: 88_000,
         resetHour: 3,
         // These are deliberately only estimates. Keep pricing configurable locally.
@@ -97,8 +80,6 @@ struct MonitorSettings: Codable, Equatable {
     }
 
     func save() {
-        var normalized = self
-        normalized.projectPaths = MonitorSettings.normalize(projectPaths)
-        UserDefaults.standard.set(try? JSONEncoder().encode(normalized), forKey: "monitorSettings")
+        UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: "monitorSettings")
     }
 }

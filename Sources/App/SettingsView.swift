@@ -7,26 +7,38 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Automation projects") {
-                Text("Whip guards every project listed here: it maintains each one’s `.claude/loop.md` and writes the pause lock into all of them together. The 5-hour quota is one shared budget, so there is no per-project “current” selection.")
+            Section("Loop control") {
+                Toggle("Manage ~/.claude/loop.md", isOn: $draft.managesLoopFile)
+                Text("Whip keeps one global loop file in one of two states: work the backlog while there is quota, rest when there is none. Claude Code reads it for any repository that does not have its own `.claude/loop.md`, so you choose which repository is being worked on simply by starting `/loop` there.")
                     .font(.caption).foregroundStyle(.secondary)
 
-                if store.snapshot.projects.isEmpty {
-                    Text("No projects yet. Add the folder containing your repository.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .padding(.vertical, 6)
-                } else {
-                    ForEach(store.snapshot.projects) { project in
-                        ProjectRow(project: project)
-                    }
+                LabeledContent("Current state") {
+                    Label(store.snapshot.loopState.displayName, systemImage: store.snapshot.loopState.iconName)
+                        .foregroundStyle(store.snapshot.loopState == .resting ? Color.orange : Color.primary)
+                }
+                if !store.snapshot.loopStateReason.isEmpty {
+                    Text(store.snapshot.loopStateReason)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let loopFileError = store.loopFileError {
+                    Label(loopFileError, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.red)
                 }
 
                 HStack {
-                    Button("Add project…") { chooseProject() }
+                    Button("Write now") { store.writeLoopFileNow() }
+                        .disabled(!draft.managesLoopFile)
+                    Button("Reveal in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([LoopFileController.fileURL])
+                    }
                     if let message = store.harnessMessage {
                         Text(message).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
                     }
                 }
+
+                Text("Resting from \(Int(LoopFileController.fiveHourPauseThreshold))% of the 5-hour quota, or \(Int(LoopFileController.weeklyPauseThreshold))% of the weekly one, until that window resets. Turning the menu-bar switch off forces resting whatever the quota says.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Claude Code quota") {
@@ -47,10 +59,16 @@ struct SettingsView: View {
                             Text(reset.formatted(date: .abbreviated, time: .shortened))
                         }
                     }
-                    Text("Captured locally from Claude Code’s status line. Cost and token traffic below are estimates read from transcripts.")
+                    Text("Captured locally from Claude Code’s status line. Cost and token figures are estimates read from transcripts.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("Waiting for Claude Code’s next status-line update. Send one Claude message if this persists.")
+                    // The bridge only runs while a session is alive, so a
+                    // frozen file is the normal state between sessions — say so
+                    // rather than presenting its last number as current.
+                    Text(store.snapshot.quotaAge.caption()
+                        ?? "Waiting for Claude Code’s next status-line update.")
+                        .font(.caption).foregroundStyle(.orange)
+                    Text("Whip treats unknown quota as available, because refusing to work while nothing is running would deadlock the loop: nothing running is exactly what makes the data go stale.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -69,76 +87,6 @@ struct SettingsView: View {
         .padding(20)
         .frame(width: 560)
         .onAppear { draft = store.settings }
-    }
-
-    private func chooseProject() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Add"
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls { store.addProject(url.path) }
-        draft = store.settings
-    }
-}
-
-private struct ProjectRow: View {
-    @EnvironmentObject private var store: UsageStore
-    let project: ProjectQueueState
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: project.status.iconName)
-                .foregroundStyle(project.failure == nil ? .secondary : Color.red)
-                .frame(width: 16)
-
-            VStack(alignment: .leading, spacing: 2) {
-                // The folder name, not the path: a column of long absolute
-                // paths is unreadable. The full path is the tooltip.
-                Text(project.name).font(.body)
-                Text(detail).font(.caption).foregroundStyle(project.failure == nil ? .secondary : Color.red)
-            }
-            .help(project.path)
-
-            Spacer()
-
-            if !project.harnessInstalled {
-                Button("Install harness") { store.installHarness(at: project.path) }
-                    .controlSize(.small)
-            } else {
-                Menu {
-                    Button("Update harness") { store.installHarness(at: project.path) }
-                    Button("Reveal in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting(
-                            [URL(fileURLWithPath: project.path)]
-                        )
-                    }
-                    Divider()
-                    Button("Remove from Whip", role: .destructive) {
-                        store.removeProject(project.path)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .frame(width: 28)
-            }
-        }
-        .padding(.vertical, 3)
-    }
-
-    private var detail: String {
-        if let failure = project.failure { return failure }
-        if !project.harnessInstalled { return "No work_manager.sh — harness not installed" }
-        if project.isLocked {
-            guard let resumeAt = project.resumeAt else { return "Paused by Whip" }
-            return "Paused until \(resumeAt.formatted(date: .omitted, time: .shortened))"
-        }
-        guard let updatedAt = project.updatedAt else {
-            return "\(project.status.displayName) — no queue state yet"
-        }
-        return "\(project.status.displayName) · checked \(updatedAt.formatted(date: .omitted, time: .shortened))"
     }
 }
 
