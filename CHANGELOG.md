@@ -5,6 +5,8 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-08-10
+
 ### Added
 - The popover shows the week as well as the 5-hour window: two dials side by
   side, each with its own percentage in the middle and its own colour for how
@@ -78,5 +80,6 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 - Settings decoded all-or-nothing: one missing key reset every setting to its
   default.
 
-[Unreleased]: https://github.com/sidthe/whip/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/sidthe/whip/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/sidthe/whip/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sidthe/whip/releases/tag/v0.1.0
