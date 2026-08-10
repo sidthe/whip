@@ -98,7 +98,12 @@ struct SettingsView: View {
         } header: {
             Text("Loop")
         } footer: {
-            Text("Rests at \(Int(LoopFileController.fiveHourPauseThreshold))% of the 5-hour quota or \(Int(LoopFileController.weeklyPauseThreshold))% of the weekly one, until that window resets. The menu-bar switch forces resting regardless.")
+            // Quoting thresholds at someone who has no windows to cross states
+            // a rule that cannot fire, which reads as a promise Whip is failing
+            // to keep.
+            Text(store.snapshot.hasNoPlanQuota
+                 ? "There is no quota window to rest for on this account, so the loop keeps working. The menu-bar switch forces resting regardless."
+                 : "Rests at \(Int(LoopFileController.fiveHourPauseThreshold))% of the 5-hour quota or \(Int(LoopFileController.weeklyPauseThreshold))% of the weekly one, until that window resets. The menu-bar switch forces resting regardless.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -119,6 +124,11 @@ struct SettingsView: View {
                         Text(weeklyValue(weekly)).monospacedDigit()
                     }
                 }
+            } else if store.snapshot.hasNoPlanQuota {
+                // The section footer carries the explanation; repeating it in
+                // the row would be the same sentence twice on one screen.
+                Label(UsageSnapshot.noPlanQuotaHeadline, systemImage: "infinity")
+                    .font(.callout)
             } else {
                 Label(
                     store.snapshot.quotaAge.caption() ?? "Waiting for Claude Code's next response.",
@@ -130,7 +140,9 @@ struct SettingsView: View {
         } header: {
             Text("Claude Code quota")
         } footer: {
-            Text("Captured locally from Claude Code's status line, which only runs while a session is live. Unknown quota counts as available — resting on missing data would stop the loop restarting itself.")
+            Text(store.snapshot.hasNoPlanQuota
+                 ? "Claude Code reports 5-hour and weekly windows only for Claude plan accounts. This session is billed through the Anthropic API, so there is no window for Whip to guard and the loop runs until you stop it."
+                 : "Captured locally from Claude Code's status line, which only runs while a session is live. Unknown quota counts as available — resting on missing data would stop the loop restarting itself.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

@@ -36,8 +36,23 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
     var unpricedTokens: Int = 0
 
     enum Provenance: String, Codable, Sendable {
-        case official, localEstimate = "local_estimate", unknown
+        case official, localEstimate = "local_estimate", noQuota = "no_quota", unknown
     }
+
+    /// True when Claude Code reported, from a live session, that there are no
+    /// quota windows at all — the account is billed through the Anthropic API.
+    var hasNoPlanQuota: Bool { quotaAge.hasNoPlanQuota }
+
+    /// One wording, shared by the popover, Settings and the widget, so the four
+    /// surfaces cannot drift into telling three different stories.
+    static let noPlanQuotaHeadline = "No plan quota"
+    /// Says what is true, and stops. The line beneath it in the popover is the
+    /// loop reason, which already states that work continues; saying so twice
+    /// reads as an app arguing with itself.
+    static let noPlanQuotaExplanation = """
+        This session is billed through the Anthropic API, which has no 5-hour \
+        or weekly window to track.
+        """
 
     /// 0...1 of the window consumed, or nil when there is no live reading.
     ///
@@ -63,21 +78,33 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         if loopState == .resting, let resetAt, resetAt > now {
             return resetAt.formatted(date: .omitted, time: .shortened)
         }
+        // There is no percentage here and never will be, so the mark stands
+        // alone. An em dash would read as a reading that failed to arrive.
+        if hasNoPlanQuota { return "" }
         guard let quotaFraction else { return "—" }
         return "\(Int((quotaFraction * 100).rounded()))%"
     }
 
     enum QuotaAge: Codable, Equatable, Sendable {
         case live
+        /// A live session with no quota windows to read — API billing.
+        case noQuota
         case stale(capturedAt: Date)
         case missing
 
         var isLive: Bool { self == .live }
 
-        /// Short caption for the UI. Nil when the data is live and needs none.
+        /// True when there are no windows to show, so the surfaces drop the
+        /// quota rows entirely instead of rendering them empty.
+        var hasNoPlanQuota: Bool { self == .noQuota }
+
+        /// Short caption for the UI, in the app's warning colour. Nil when
+        /// there is nothing wrong to report — which includes `.noQuota`: not
+        /// having a plan is a fact about the account, not a fault to fix, and
+        /// dressing it as one is the defect this case exists to end.
         func caption(now: Date = .now) -> String? {
             switch self {
-            case .live:
+            case .live, .noQuota:
                 nil
             case .stale(let capturedAt):
                 "Last seen \(Self.elapsed(since: capturedAt, now: now)) ago — Claude Code is not running, so this is not current"

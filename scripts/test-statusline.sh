@@ -13,6 +13,10 @@ workspace="$(mktemp -d)"
 trap 'rm -rf "$workspace"' EXIT
 export CLAUDE_CONFIG_DIR="$workspace"
 
+# The bridge reads these to recognise an API-billed session. Whoever runs the
+# suite may have one exported, which would silently change what is being tested.
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
+
 failures=0
 checks=0
 
@@ -67,7 +71,7 @@ fi
 # Only the five projected fields — never prompts, never transcript content.
 checks=$((checks + 1))
 keys="$(jq -r 'keys | join(",")' "$workspace/whip-rate-limits.json")"
-if [[ $keys == "captured_at,five_hour_resets_at,five_hour_used_percentage,seven_day_resets_at,seven_day_used_percentage" ]]; then
+if [[ $keys == "captured_at,five_hour_resets_at,five_hour_used_percentage,quota_source,seven_day_resets_at,seven_day_used_percentage" ]]; then
   echo "  ok   captures only rate-limit fields"
 else
   echo "  FAIL unexpected keys: $keys"
@@ -121,6 +125,74 @@ expect_stored "a lagging session cannot talk usage back down" '.five_hour_used_p
 
 printf '%s' '{"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":1786394400}}}' | "$script" >/dev/null
 expect_stored "a genuinely new window replaces the old one" '.five_hour_used_percentage' '5'
+
+# Claude Code sends rate_limits only to subscribers, and only after the first
+# API response. Absence therefore means either "not yet" or "never" — and the
+# app renders a red fault for the first, so the bridge has to tell them apart.
+echo
+echo "sessions with no plan quota"
+rm -f "$workspace/whip-rate-limits.json"
+
+# current_usage null: an API response has not landed, so absence proves nothing.
+expect_no_file() {
+  local name=$1
+  checks=$((checks + 1))
+  if [[ -f "$workspace/whip-rate-limits.json" ]]; then
+    echo "  FAIL $name — wrote $(cat "$workspace/whip-rate-limits.json")"
+    failures=$((failures + 1))
+  else
+    echo "  ok   $name"
+  fi
+}
+
+printf '%s' '{"context_window":{"current_usage":null}}' | "$script" >/dev/null
+expect_no_file "a subscriber's first call is not labelled no-quota"
+
+printf '%s' '{"context_window":{"current_usage":{"input_tokens":10}}}' | "$script" >/dev/null
+expect_stored "a response with no rate limits records no plan quota" '.quota_source' 'none'
+expect_stored "and records nothing else but the capture time" \
+  '[keys[]] | join(",")' 'captured_at,quota_source'
+
+rm -f "$workspace/whip-rate-limits.json"
+printf '%s' '{"context_window":{"current_usage":null}}' |
+  ANTHROPIC_API_KEY=placeholder-not-a-real-key "$script" >/dev/null
+expect_stored "an API key is recognised on the first call" '.quota_source' 'none'
+
+rm -f "$workspace/whip-rate-limits.json"
+printf '%s' '{"context_window":{"current_usage":null}}' |
+  CLAUDE_CODE_USE_BEDROCK=1 "$script" >/dev/null
+expect_stored "so is Bedrock" '.quota_source' 'none'
+
+rm -f "$workspace/whip-rate-limits.json"
+printf '%s' '{"context_window":{"current_usage":null}}' |
+  CLAUDE_CODE_USE_BEDROCK=0 "$script" >/dev/null
+expect_no_file "but an explicitly disabled one is not a billing mode"
+
+# The guard survives being told nothing. It does not survive being told there is
+# nothing to guard, so a live subscription reading always outranks a heartbeat.
+rm -f "$workspace/whip-rate-limits.json"
+printf '%s' "$full" | "$script" >/dev/null
+printf '%s' '{"context_window":{"current_usage":{"input_tokens":10}}}' | "$script" >/dev/null
+expect_stored "no-quota cannot overwrite a fresh subscription reading" '.five_hour_used_percentage' '42'
+
+# Past the app's 900s freshness limit that reading is not live anyway.
+jq -c '.captured_at -= 1000' "$workspace/whip-rate-limits.json" >"$workspace/aged.json"
+mv "$workspace/aged.json" "$workspace/whip-rate-limits.json"
+printf '%s' '{"context_window":{"current_usage":{"input_tokens":10}}}' | "$script" >/dev/null
+expect_stored "but it does replace a stale one" '.quota_source' 'none'
+
+printf '%s' "$full" | "$script" >/dev/null
+expect_stored "and a real reading always replaces no-quota" '.five_hour_used_percentage' '42'
+expect_stored "restoring the subscription marker with it" '.quota_source' 'subscription'
+
+checks=$((checks + 1))
+residue="$(find "$workspace" -name '.whip-rate-limits.*' | wc -l | tr -d ' ')"
+if [[ $residue == "0" ]]; then
+  echo "  ok   still leaves no temporary files behind"
+else
+  echo "  FAIL $residue temporary file(s) left in the config directory"
+  failures=$((failures + 1))
+fi
 
 echo
 echo "$((checks - failures))/$checks checks passed"

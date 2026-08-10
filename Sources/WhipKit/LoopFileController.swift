@@ -34,9 +34,14 @@ enum LoopFileController {
     /// Forced rest wins over quota; absent telemetry means active, because
     /// "unknown" must not stop work — the bridge only refreshes while a session
     /// is alive, so treating silence as exhaustion would deadlock the loop.
+    ///
+    /// `noPlanQuota` is a stronger statement than absent telemetry: there are no
+    /// windows to reach a threshold, so no threshold is consulted. The outcome
+    /// is the same as it always was, but the loop file now says why.
     static func decide(
         forcedRest: Bool,
         official: OfficialRateLimitState?,
+        noPlanQuota: Bool = false,
         now: Date = .now
     ) -> Decision {
         if forcedRest {
@@ -44,7 +49,12 @@ enum LoopFileController {
         }
 
         guard let official else {
-            return Decision(state: .active, reason: "No quota data — assuming quota is available")
+            return Decision(
+                state: .active,
+                reason: noPlanQuota
+                    ? "No plan quota (API billing) — working"
+                    : "No quota data — assuming quota is available"
+            )
         }
 
         if official.fiveHourPercentage >= fiveHourPauseThreshold, official.fiveHourResetAt > now {

@@ -64,7 +64,10 @@ struct UsageEngine: Sendable {
         let reading = OfficialRateLimitState.read(now: instant, home: home)
         let official = reading.fresh
         let decision = LoopFileController.decide(
-            forcedRest: inputs.forcedRest, official: official, now: instant
+            forcedRest: inputs.forcedRest,
+            official: official,
+            noPlanQuota: reading.age.hasNoPlanQuota,
+            now: instant
         )
 
         var loopFileError: String?
@@ -87,13 +90,17 @@ struct UsageEngine: Sendable {
         // after a rollover, so a reset already in the past is not shown as one.
         let reset = official?.fiveHourResetAt
         var snapshot = UsageSnapshot(resetAt: reset.flatMap { $0 > instant ? $0 : nil })
-        snapshot.provenance = official == nil ? .localEstimate : .official
+        snapshot.quotaAge = reading.age
+        snapshot.provenance = switch reading {
+        case .fresh: .official
+        case .noQuota: .noQuota
+        case .stale, .missing: .localEstimate
+        }
         snapshot.loopEnabled = !inputs.forcedRest
         snapshot.updatedAt = instant
         snapshot.officialUsagePercentage = official?.fiveHourPercentage
         snapshot.officialWeeklyUsagePercentage = official?.sevenDayPercentage
         snapshot.officialWeeklyResetAt = official?.sevenDayResetAt
-        snapshot.quotaAge = reading.age
         snapshot.loopState = inputs.settings.managesLoopFile ? decision.state : .unmanaged
         snapshot.loopStateReason = inputs.settings.managesLoopFile
             ? decision.reason

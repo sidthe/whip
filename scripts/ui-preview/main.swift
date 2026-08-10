@@ -102,4 +102,34 @@ MainActor.assumeIsolated {
     render(UsagePopoverView().environmentObject(stale),
            size: CGSize(width: 340, height: 430),
            to: output.appendingPathComponent("popover-stale.png"))
+
+    // Billed through the Anthropic API: no windows, and nothing wrong. This one
+    // exists to be looked at — it is the state that used to render in red.
+    let noQuota = store {
+        $0.resetAt = nil
+        $0.loopState = .active
+        $0.loopStateReason = "No plan quota (API billing) — working"
+        $0.quotaAge = .noQuota
+        $0.provenance = .noQuota
+    }
+    render(UsagePopoverView().environmentObject(noQuota),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-no-quota.png"))
+    render(SettingsView().environmentObject(noQuota),
+           size: CGSize(width: 520, height: 600),
+           to: output.appendingPathComponent("settings-no-quota.png"))
+    render(UsageMenuBarLabel(snapshot: noQuota.snapshot).padding(6),
+           size: CGSize(width: 90, height: 30),
+           to: output.appendingPathComponent("menubar-no-quota.png"))
+
+    // The widget is the surface glanced at without opening anything, so its
+    // wrong states are the ones nobody notices. Both are rendered here.
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: working.snapshot))
+            .background(Color(nsColor: .windowBackgroundColor)),
+           size: CGSize(width: 170, height: 170),
+           to: output.appendingPathComponent("widget-working.png"))
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: noQuota.snapshot))
+            .background(Color(nsColor: .windowBackgroundColor)),
+           size: CGSize(width: 170, height: 170),
+           to: output.appendingPathComponent("widget-no-quota.png"))
 }

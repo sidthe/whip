@@ -85,6 +85,17 @@ func writeTelemetry(
         .write(to: directory.appendingPathComponent(OfficialRateLimitState.stateFilename))
 }
 
+/// The heartbeat the bridge writes for a session billed through the API.
+func writeNoQuota(_ home: URL, capturedAt: Date) throws {
+    let directory = home.appendingPathComponent(".claude")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try JSONSerialization.data(withJSONObject: [
+        "quota_source": "none",
+        "captured_at": capturedAt.timeIntervalSince1970,
+    ])
+    .write(to: directory.appendingPathComponent(OfficialRateLimitState.stateFilename))
+}
+
 // MARK: - Loop state decision
 
 section("LoopFileController.decide")
@@ -115,6 +126,14 @@ equal(LoopFileController.decide(forcedRest: false,
 check(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 40), now: now)
         .reason.contains("40%"),
       "the working reason states the percentage used, matching the display")
+
+equal(LoopFileController.decide(forcedRest: false, official: nil, noPlanQuota: true, now: now).state,
+      .active, "no plan quota is active — there is no window to run out of")
+check(LoopFileController.decide(forcedRest: false, official: nil, noPlanQuota: true, now: now)
+        .reason.contains("API billing"),
+      "and the loop file says why, rather than claiming the data is missing")
+equal(LoopFileController.decide(forcedRest: true, official: nil, noPlanQuota: true, now: now).state,
+      .resting, "forced rest still overrides it")
 
 // MARK: - Reading telemetry
 
@@ -183,6 +202,41 @@ withTemporaryDirectory("fresh capture of a finished window") { home in
         settings: settings, forcedRest: false, estimate: nil, previousLoopState: nil))
     check(refreshed.snapshot.quotaFraction != nil, "the percentage is still displayed")
     check(refreshed.snapshot.resetAt == nil, "but a reset already in the past is not shown as one")
+}
+
+withTemporaryDirectory("a session with no plan quota") { home in
+    try writeNoQuota(home, capturedAt: now)
+    if case .noQuota(let capturedAt) = OfficialRateLimitState.read(now: now, home: home) {
+        equal(capturedAt, now, "a no-quota heartbeat reads as such, carrying its capture time")
+    } else {
+        fail("a quota_source of none should read as .noQuota")
+    }
+    equal(OfficialRateLimitState.read(now: now, home: home).age, .noQuota,
+          "and reports an age the surfaces can render without a warning")
+    check(OfficialRateLimitState.load(now: now, home: home) == nil,
+          "it is not a measurement, so the loop decision never sees it as one")
+}
+
+withTemporaryDirectory("an aged no-quota heartbeat") { home in
+    // It said something true about a session that was running then. It says
+    // nothing about now, so it must expire into ignorance rather than persist.
+    try writeNoQuota(home, capturedAt: now.addingTimeInterval(-901))
+    if case .missing = OfficialRateLimitState.read(now: now, home: home) {
+        check(true, "past the freshness limit it is missing, not still 'no quota'")
+    } else {
+        fail("a stale no-quota heartbeat should read as .missing")
+    }
+}
+
+withTemporaryDirectory("a file predating quota_source") { home in
+    // Every file written by an older bridge lacks the field and holds a real
+    // reading. Absence has to keep meaning subscription, or an upgrade would
+    // silently reclassify every existing user as API-billed.
+    try writeTelemetry(home, percentage: 42, resetAt: ahead, capturedAt: now)
+    guard case .fresh(let state) = OfficialRateLimitState.read(now: now, home: home) else {
+        return fail("a file with no quota_source should still read as fresh")
+    }
+    equal(state.fiveHourPercentage, 42, "and its percentage is unchanged")
 }
 
 withTemporaryDirectory("no captured_at") { home in
@@ -529,6 +583,10 @@ equal(snapshot.menuBarText(now: now), "38%",
 snapshot.loopState = .active
 snapshot.officialUsagePercentage = nil
 equal(snapshot.menuBarText(now: now), "—", "no live reading shows an em dash, not an invented number")
+snapshot.quotaAge = .noQuota
+equal(snapshot.menuBarText(now: now), "",
+      "no plan quota shows the mark alone — an em dash would read as a failed reading")
+snapshot.quotaAge = .missing
 
 // A snapshot written by one build is decoded by the widget from another.
 snapshot.quotaAge = .stale(capturedAt: now)
@@ -544,6 +602,8 @@ if let data = try? JSONEncoder().encode(snapshot),
 section("QuotaAge captions")
 
 check(UsageSnapshot.QuotaAge.live.caption(now: now) == nil, "live data needs no caption")
+check(UsageSnapshot.QuotaAge.noQuota.caption(now: now) == nil,
+      "no plan quota is a fact, not a fault — it gets no warning caption")
 check(UsageSnapshot.QuotaAge.missing.caption(now: now)?.contains("No quota data") == true,
       "missing data says so")
 check(UsageSnapshot.QuotaAge.stale(capturedAt: now.addingTimeInterval(-7 * 3600))
@@ -591,6 +651,24 @@ withTemporaryDirectory("engine rests on a spent window") { home in
     check(result.loopStateChanged, "the transition from active is reported")
     let written = try String(contentsOf: LoopFileController.loopFileURL(home: home), encoding: .utf8)
     check(written.contains("Stop this tick immediately"), "the engine wrote the resting template")
+}
+
+withTemporaryDirectory("engine works through a session with no plan quota") { home in
+    try writeNoQuota(home, capturedAt: now)
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: false, estimate: nil, previousLoopState: nil))
+
+    equal(result.snapshot.loopState, .active, "no windows means nothing to rest for")
+    equal(result.snapshot.provenance, .noQuota, "the provenance says why there is no percentage")
+    equal(result.snapshot.quotaAge, .noQuota, "and the surfaces are told to drop the quota rows")
+    equal(result.quotaFractionIsSet, false, "no fraction is invented")
+    check(result.snapshot.resetAt == nil, "and no reset time either")
+    check(result.snapshot.quotaAge.caption() == nil,
+          "nothing is flagged as wrong — this is the red text the change removes")
+
+    let written = try String(contentsOf: LoopFileController.loopFileURL(home: home), encoding: .utf8)
+    check(written.contains("API billing"), "the loop file states the reason")
 }
 
 withTemporaryDirectory("engine honours forced rest") { home in
@@ -647,7 +725,7 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 119
+let expectedChecks = 136
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

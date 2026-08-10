@@ -119,7 +119,45 @@ through the change: an unusable reset instant costs the reset row, never the
 loop, verified by test. S5 unchanged — the bridge still writes rate-limit
 metadata only.
 
-The suite now stands at 135 checks: 119 in WhipKit, 16 in the statusline bridge.
+The suite stood at 135 checks: 119 in WhipKit, 16 in the statusline bridge.
+
+## M7 — Accounts with no plan quota · shipped
+
+Whip assumed every user was on a Claude plan. Claude Code's own statusline
+documentation says otherwise: `rate_limits` is present "for subscribers after
+first API response" and never at all for a session billed through the Anthropic
+API. Those users got a red *"No quota data yet — send one Claude message to
+populate it"* on every surface, forever, advising an action that could not work.
+
+The bridge now decides the question inside the live session, where it is
+answerable, and records the answer as `quota_source` in the state file — either
+an API billing variable in the environment, or the payload's own evidence that a
+response has landed with no rate limits attached. `Reading` gained a `.noQuota`
+case that ages out at the same 900 seconds as any other reading, because "this
+account has no windows" is a fact about a running session and an hour-old
+heartbeat proves nothing about now. A `none` write cannot overwrite a fresh
+subscription reading: the guard survives being told nothing, but not being told
+there is nothing to guard.
+
+The struct itself did not gain a `quotaSource` field as the spec first sketched.
+Encoding the distinction in `Reading` alone means no caller can hold a state
+value and forget to ask.
+
+**Measured:** S3 met where it was previously broken — the app no longer presents
+"we cannot see" when the truth is "there is nothing to see", and the one wording
+lives in `UsageSnapshot` so four surfaces cannot drift into three stories. S4
+unchanged in behaviour and stronger in explanation: the decision was always
+`.active` here, and the loop file now says why. S1 protected by the asymmetric
+merge rule rather than by hoping the two cases never meet.
+
+`docs/goals.md` gained the honest non-goal: Whip cannot govern API-billed usage.
+A spend cap is the obvious substitute and was deliberately not built, because it
+would rest the loop on a cost estimate that cannot know the rate being billed —
+the very number the open question below is about.
+
+The suite stands at 163 checks: 136 in WhipKit, 27 in the statusline bridge.
+`scripts/render-ui.sh` now renders the widget too, so the surface that is
+glanced at most and run least is no longer the one nobody looks at.
 
 ## Next
 

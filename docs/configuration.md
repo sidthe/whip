@@ -24,6 +24,41 @@ checkbox.
 The thresholds sit below 100 on purpose: the point is to stop *before* the
 window is gone, leaving room for the work you want to do yourself.
 
+## Accounts with no plan quota
+
+Claude Code reports 5-hour and weekly windows only for Claude plan accounts.
+A session billed through the Anthropic API — an API key, `apiKeyHelper`,
+Bedrock or Vertex — has no windows at all, so there is nothing for Whip to
+guard and the loop simply keeps working.
+
+The bridge detects this from inside the live session and records it, rather than
+leaving Whip to guess from silence:
+
+```jsonc
+// ~/.claude/whip-rate-limits.json — a subscription reading
+{ "five_hour_used_percentage": 42, "five_hour_resets_at": 1900000000,
+  "captured_at": 1786370000, "quota_source": "subscription" }
+
+// the same file for an API-billed session: a heartbeat, no figures
+{ "quota_source": "none", "captured_at": 1786370000 }
+```
+
+| `quota_source` | Meaning |
+|---|---|
+| absent | A subscription reading written before this field existed. |
+| `subscription` | Claude Code reported real windows. |
+| `none` | A live session with no windows — API billing. |
+
+Detection is either an API billing variable in the environment
+(`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`,
+`CLAUDE_CODE_USE_VERTEX`, or `apiKeyHelper` in `settings.json`), or the payload
+itself: `context_window.current_usage` is non-null once an API response has
+landed, and a response with no rate limits means there are none to report.
+
+A `none` heartbeat never overwrites a subscription reading captured in the last
+900 seconds, and ages out into "unknown" after the same 900 seconds — it is a
+fact about a session that was running, not a standing claim about the account.
+
 ## What Claude is actually told
 
 The two states are plain markdown you can read and edit:

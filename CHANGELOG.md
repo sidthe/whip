@@ -5,6 +5,15 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Accounts billed through the Anthropic API — an API key, `apiKeyHelper`,
+  Bedrock or Vertex — no longer see a permanent red *"No quota data yet — send
+  one Claude message to populate it"*. Claude Code publishes quota windows only
+  for plan accounts, so no message could ever have populated it. The statusline
+  bridge now records `quota_source` in `~/.claude/whip-rate-limits.json`, and
+  every surface says **No plan quota** in plain type instead of warning about a
+  reading that is never coming ([#5](https://github.com/sidthe/whip/issues/5)).
+
 ## [0.1.0] — first public release
 
 ### Added
