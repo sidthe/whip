@@ -57,14 +57,50 @@ if printf '%s' "$input" | jq -e '
     # minute, forever.
     trap 'rm -f "$temp_file"' EXIT
 
-    if printf '%s' "$input" | jq '{
+    incoming="$(printf '%s' "$input" | jq -c '{
       five_hour_used_percentage: .rate_limits.five_hour.used_percentage,
       five_hour_resets_at: .rate_limits.five_hour.resets_at,
       seven_day_used_percentage: (.rate_limits.seven_day.used_percentage // null),
       seven_day_resets_at: (.rate_limits.seven_day.resets_at // null),
       captured_at: (now | floor)
-    }' >"$temp_file" 2>/dev/null && [[ -s $temp_file ]]; then
-      mv "$temp_file" "$state_file" && trap - EXIT
+    }' 2>/dev/null)"
+
+    # Never let an older window overwrite a newer one.
+    #
+    # Every Claude Code session runs this bridge, and a session can report the
+    # rate limits it last knew — the previous window's figures, stamped with the
+    # current time. Two sessions then take turns overwriting the file and the
+    # reading alternates between windows (observed: 96% for a window that ended
+    # at 10:10, alternating with 69% for the live one). Freshness cannot catch
+    # it, because both writes are seconds old.
+    #
+    # The window identifies itself: five_hour_resets_at only moves forward. An
+    # older reset means an older window, so that payload is dropped. Within one
+    # window usage only grows, so the higher figure wins — a guard whose job is
+    # to stop before exhaustion must not be talked down by a lagging session.
+    if [[ -n $incoming ]]; then
+      merged="$incoming"
+      if [[ -r $state_file ]]; then
+        merged="$(jq -c -n --argjson new "$incoming" --slurpfile old "$state_file" '
+          ($old[0] // {}) as $previous
+          | (($previous.five_hour_resets_at // 0)) as $previousReset
+          | (($new.five_hour_resets_at // 0)) as $newReset
+          | if $newReset > $previousReset then $new
+            elif $newReset < $previousReset then empty
+            else $new
+              | .five_hour_used_percentage =
+                  ([$new.five_hour_used_percentage, $previous.five_hour_used_percentage]
+                   | map(select(. != null)) | max)
+              | .seven_day_used_percentage =
+                  ([$new.seven_day_used_percentage, $previous.seven_day_used_percentage]
+                   | map(select(. != null)) | max)
+            end' 2>/dev/null)"
+      fi
+
+      if [[ -n $merged ]]; then
+        printf '%s\n' "$merged" >"$temp_file"
+        [[ -s $temp_file ]] && mv "$temp_file" "$state_file" && trap - EXIT
+      fi
     fi
   fi
 fi

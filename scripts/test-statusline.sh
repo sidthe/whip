@@ -83,6 +83,45 @@ else
   failures=$((failures + 1))
 fi
 
+# Two Claude Code sessions both run this bridge, and one can report the window
+# it last knew — the previous window's figures stamped with the current time.
+# That made the stored reading alternate between windows.
+echo
+echo "window monotonicity"
+rm -f "$workspace/whip-rate-limits.json"
+current='{"rate_limits":{"five_hour":{"used_percentage":69,"resets_at":1786376400}}}'
+previous='{"rate_limits":{"five_hour":{"used_percentage":96,"resets_at":1786356600}}}'
+
+stored() { jq -r "$1" "$workspace/whip-rate-limits.json"; }
+expect_stored() {
+  local name=$1 expression=$2 want=$3
+  checks=$((checks + 1))
+  local got
+  got="$(stored "$expression")"
+  if [[ $got == "$want" ]]; then
+    echo "  ok   $name"
+  else
+    echo "  FAIL $name — got $got, want $want"
+    failures=$((failures + 1))
+  fi
+}
+
+printf '%s' "$current" | "$script" >/dev/null
+expect_stored "the live window is stored" '.five_hour_used_percentage' '69'
+
+printf '%s' "$previous" | "$script" >/dev/null
+expect_stored "an older window cannot overwrite a newer one" '.five_hour_used_percentage' '69'
+expect_stored "and its reset instant is not adopted either" '.five_hour_resets_at' '1786376400'
+
+printf '%s' '{"rate_limits":{"five_hour":{"used_percentage":75,"resets_at":1786376400}}}' | "$script" >/dev/null
+expect_stored "usage rising within the window is taken" '.five_hour_used_percentage' '75'
+
+printf '%s' '{"rate_limits":{"five_hour":{"used_percentage":52,"resets_at":1786376400}}}' | "$script" >/dev/null
+expect_stored "a lagging session cannot talk usage back down" '.five_hour_used_percentage' '75'
+
+printf '%s' '{"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":1786394400}}}' | "$script" >/dev/null
+expect_stored "a genuinely new window replaces the old one" '.five_hour_used_percentage' '5'
+
 echo
 echo "$((checks - failures))/$checks checks passed"
 ((failures == 0)) || exit 1
