@@ -46,19 +46,25 @@ failure path with the transcript scan.
 minutes. S4 met — stale and missing telemetry both yield the working state,
 verified by test.
 
-## M5 — First open-source release · in progress
+## M5 — First open-source release · shipped
 
 MIT licence, contributing guide, a 55-check test suite runnable with the Swift
 toolchain alone, and CI running both the tests and a real `xcodebuild`.
 
 **Measured:** S1–S7 are covered by automated checks except S5, which is
-structural — the app makes no network calls at all. Outstanding before tagging:
-a real build has not yet run in this environment (no Xcode, only Command Line
-Tools), so CI is the first place the app target is genuinely compiled.
+structural — the app makes no network calls at all. CI now builds the app for
+real on Xcode 16.4 and asserts both templates are inside the built bundle; a
+compiling app that cannot write a loop file would otherwise pass unnoticed.
+
+The workflow's first run taught its own lesson: it reported success without
+building anything, because `xcodebuild` was piped through a formatter and the
+step took the formatter's exit code. A green tick that cannot go red is worse
+than no CI. Fixed, and the build failure it had been hiding — a project format
+newer than the runner's Xcode — fixed with it.
 
 ## Next
 
-- Tag `v0.1.0` once CI is green on a real build.
+- Tag `v0.1.0` and make the repository public.
 - Screenshots in the README.
 - Decide whether the local cost estimate earns its place, or whether the app
   should show quota and loop state only.
