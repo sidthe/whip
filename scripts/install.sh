@@ -111,8 +111,27 @@ team=""
 if ((SIGNED)); then
   identity="$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 "Apple Develop")" || identity=""
   if [[ -n $identity ]]; then
-    team="$(sed -n 's/.*(\([A-Z0-9]\{6,\}\))".*/\1/p' <<<"$identity")"
-    echo "  signing as: $(sed -n 's/.*"\(.*\)".*/\1/p' <<<"$identity")"
+    cn="$(sed -n 's/.*"\(.*\)".*/\1/p' <<<"$identity")"
+    # The team id is the certificate's OU, not the value in parentheses after
+    # the name in the common name. That parenthesised value is the certificate
+    # id, and the two differ. Using it asks Xcode for a team that does not
+    # exist — "No Account for Team ..." — while the real team, the one holding
+    # the provisioning profiles, is the OU.
+    team="$(
+      security find-certificate -c "$cn" -p 2>/dev/null |
+        openssl x509 -noout -subject 2>/dev/null |
+        tr '/,' '\n\n' |
+        sed -n 's/^[[:space:]]*OU[[:space:]]*=[[:space:]]*//p' |
+        head -1
+    )"
+    echo "  signing as: $cn"
+    if [[ -n $team ]]; then
+      echo "  team: $team"
+    else
+      warn "Could not read the team id from the signing certificate. Building
+       unsigned — the app will work, but the widget cannot be registered."
+      SIGNED=0
+    fi
   else
     warn "No Apple Development identity found. Building unsigned — the app will
        work, but the widget cannot be registered or read any data. Open Xcode,
