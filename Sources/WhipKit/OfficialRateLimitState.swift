@@ -28,6 +28,10 @@ struct OfficialRateLimitState: Sendable, Equatable {
 
     enum Reading: Sendable, Equatable {
         case fresh(OfficialRateLimitState)
+        /// A live session that has no quota windows at all, because it is billed
+        /// through the Anthropic API rather than a Claude plan. Distinct from
+        /// `.missing`: there is nothing to wait for here, and nothing wrong.
+        case noQuota(capturedAt: Date)
         /// Present but too old to be a live measurement.
         case stale(OfficialRateLimitState)
         case missing
@@ -36,7 +40,7 @@ struct OfficialRateLimitState: Sendable, Equatable {
         var state: OfficialRateLimitState? {
             switch self {
             case .fresh(let state), .stale(let state): state
-            case .missing: nil
+            case .noQuota, .missing: nil
             }
         }
 
@@ -49,6 +53,7 @@ struct OfficialRateLimitState: Sendable, Equatable {
         var age: UsageSnapshot.QuotaAge {
             switch self {
             case .fresh: .live
+            case .noQuota: .noQuota
             case .stale(let state): .stale(capturedAt: state.capturedAt)
             case .missing: .missing
             }
@@ -60,15 +65,25 @@ struct OfficialRateLimitState: Sendable, Equatable {
         maximumAge: TimeInterval = maximumAge,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Reading {
-        guard let state = parse(stateFileURL(home: home)) else { return .missing }
+        guard let record = parse(stateFileURL(home: home)) else { return .missing }
+        switch record {
+        // "This session has no plan quota" is a fact about a session that was
+        // running when it was written. An hour later it says nothing about now,
+        // so it expires into ignorance rather than persisting as a claim.
+        case .noQuota(let capturedAt):
+            return now.timeIntervalSince(capturedAt) <= maximumAge
+                ? .noQuota(capturedAt: capturedAt)
+                : .missing
         // Only the capture's age decides whether a reading is live. An elapsed
         // reset instant makes the RESET TIME untrustworthy, not the percentage:
         // Claude Code keeps reporting the previous window's reset for a while
         // after a rollover, and blanking the whole display through that lag
         // left the app useless for over an hour.
-        return now.timeIntervalSince(state.capturedAt) <= maximumAge
-            ? .fresh(state)
-            : .stale(state)
+        case .subscription(let state):
+            return now.timeIntervalSince(state.capturedAt) <= maximumAge
+                ? .fresh(state)
+                : .stale(state)
+        }
     }
 
     /// Only a live measurement. Stale data is deliberately indistinguishable
@@ -84,11 +99,16 @@ struct OfficialRateLimitState: Sendable, Equatable {
         return nil
     }
 
-    private static func parse(_ url: URL) -> OfficialRateLimitState? {
+    /// What the state file can hold. The bridge writes the second shape when a
+    /// session turns out to have no quota windows to report.
+    private enum Record {
+        case subscription(OfficialRateLimitState)
+        case noQuota(capturedAt: Date)
+    }
+
+    private static func parse(_ url: URL) -> Record? {
         guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let percentage = number(object["five_hour_used_percentage"]),
-              let reset = number(object["five_hour_resets_at"])
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
 
         // A file without captured_at cannot be aged, so treat it as ancient
@@ -97,13 +117,23 @@ struct OfficialRateLimitState: Sendable, Equatable {
         // asserting a stale percentage as fact.
         let captured = number(object["captured_at"]) ?? 0
 
-        return OfficialRateLimitState(
+        // Absent means subscription: every file written before this field
+        // existed holds a subscription reading, and must keep behaving as one.
+        if object["quota_source"] as? String == "none" {
+            return .noQuota(capturedAt: Date(timeIntervalSince1970: captured))
+        }
+
+        guard let percentage = number(object["five_hour_used_percentage"]),
+              let reset = number(object["five_hour_resets_at"])
+        else { return nil }
+
+        return .subscription(OfficialRateLimitState(
             fiveHourPercentage: percentage,
             fiveHourResetAt: Date(timeIntervalSince1970: reset),
             sevenDayPercentage: number(object["seven_day_used_percentage"]),
             sevenDayResetAt: number(object["seven_day_resets_at"]).map(Date.init(timeIntervalSince1970:)),
             capturedAt: Date(timeIntervalSince1970: captured)
-        )
+        ))
     }
 
     private static func number(_ value: Any?) -> Double? {
