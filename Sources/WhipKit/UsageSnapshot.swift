@@ -36,13 +36,39 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         case official, localEstimate = "local_estimate", unknown
     }
 
-    /// 0...1, for the ring. The official percentage arrives as 0-100.
-    var usageFraction: Double {
-        if let officialUsagePercentage {
-            return min(max(officialUsagePercentage / 100, 0), 1)
-        }
+    /// 0...1 for the ring, or nil when there is no live quota reading.
+    ///
+    /// Deliberately NOT backed by the local estimate. The estimate counts every
+    /// token in the window against an arbitrary reference figure, so a normal
+    /// day reaches several hundred times that reference and clamps to 1.0.
+    /// Substituting it whenever the official reading went stale made the
+    /// display flap between the real percentage and a hard 100% — the same
+    /// number, meaning something completely different, with nothing on screen
+    /// to distinguish them.
+    var quotaFraction: Double? {
+        guard let officialUsagePercentage else { return nil }
+        return min(max(officialUsagePercentage / 100, 0), 1)
+    }
+
+    /// How far through the local token estimate the window is, against the
+    /// user's reference figure. Its own scale, shown only where it is labelled
+    /// as an estimate — never as quota.
+    var estimateFraction: Double {
         guard tokenLimit > 0 else { return 0 }
         return min(max(Double(tokens) / Double(tokenLimit), 0), 1)
+    }
+
+    /// What the menu bar shows beside the mark.
+    ///
+    /// Resting shows when work resumes, because at that point the percentage is
+    /// no longer the useful number — "100%" tells you nothing you can act on,
+    /// whereas "2:10" does.
+    func menuBarText(now: Date = .now) -> String {
+        if loopState == .resting, resetAt > now {
+            return resetAt.formatted(date: .omitted, time: .shortened)
+        }
+        guard let quotaFraction else { return "—" }
+        return "\(Int(quotaFraction * 100))%"
     }
 
     enum QuotaAge: Codable, Equatable, Sendable {

@@ -13,13 +13,21 @@ struct UsageMenuBarLabel: View {
         HStack(spacing: 4) {
             WhipMark(state: snapshot.loopState)
                 .frame(width: 18, height: 18)
-            Text("\(Int(snapshot.usageFraction * 100))%")
+            Text(snapshot.menuBarText())
                 .monospacedDigit()
         }
-        .accessibilityLabel(
-            "Whip, loop \(snapshot.loopState.displayName.lowercased()), "
-            + "\(Int(snapshot.usageFraction * 100)) percent used"
-        )
+        .accessibilityLabel(accessibility)
+    }
+
+    private var accessibility: String {
+        let loop = "Whip, loop \(snapshot.loopState.displayName.lowercased())"
+        if snapshot.loopState == .resting {
+            return "\(loop), resuming at \(snapshot.menuBarText())"
+        }
+        guard let fraction = snapshot.quotaFraction else {
+            return "\(loop), quota unknown"
+        }
+        return "\(loop), \(Int(fraction * 100)) percent used"
     }
 }
 
@@ -72,7 +80,7 @@ struct UsagePopoverView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            UsageRing(fraction: store.snapshot.usageFraction, state: store.snapshot.loopState)
+            UsageRing(fraction: store.snapshot.quotaFraction, state: store.snapshot.loopState)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Whip").font(.headline)
                 Text(store.snapshot.loopState.displayName)
@@ -132,7 +140,7 @@ struct UsagePopoverView: View {
             Text("Updated \(store.snapshot.updatedAt, style: .relative) ago")
                 .font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Button { Task { await store.refresh() } } label: {
+            Button { Task { await store.refresh(rescanTranscripts: true) } } label: {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(.borderless)
@@ -158,12 +166,14 @@ struct UsagePopoverView: View {
 
 /// Ring tinted by state, per the brand: green running, red reined in.
 private struct UsageRing: View {
-    let fraction: Double
+    /// Nil when there is no live quota reading — the ring shows an em dash
+    /// rather than a number derived from something else.
+    let fraction: Double?
     let state: LoopState
 
     private var tint: Color {
         switch state {
-        case .active: fraction >= 0.85 ? Brand.primary : Brand.running
+        case .active: (fraction ?? 0) >= 0.85 ? Brand.primary : Brand.running
         case .resting: Brand.paused
         case .unmanaged: Brand.grey
         }
@@ -172,13 +182,15 @@ private struct UsageRing: View {
     var body: some View {
         ZStack {
             Circle().stroke(.quaternary, lineWidth: 7)
-            Circle().trim(from: 0, to: fraction)
+            Circle().trim(from: 0, to: fraction ?? 0)
                 .stroke(tint, style: .init(lineWidth: 7, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text("\(Int(fraction * 100))%").font(.caption.bold()).monospacedDigit()
+            Text(fraction.map { "\(Int($0 * 100))%" } ?? "—")
+                .font(.caption.bold()).monospacedDigit()
         }
         .frame(width: 54, height: 54)
-        .accessibilityLabel("\(Int(fraction * 100)) percent of quota used")
+        .accessibilityLabel(fraction.map { "\(Int($0 * 100)) percent of quota used" }
+            ?? "quota reading unavailable")
     }
 }
 

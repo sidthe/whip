@@ -20,6 +20,12 @@ struct OfficialRateLimitState: Sendable, Equatable {
 
     static let stateFilename = "whip-rate-limits.json"
 
+    static func stateFileURL(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        home.appendingPathComponent(".claude/\(stateFilename)")
+    }
+
     enum Reading: Sendable, Equatable {
         case fresh(OfficialRateLimitState)
         /// Present but too old to be a live measurement.
@@ -54,8 +60,7 @@ struct OfficialRateLimitState: Sendable, Equatable {
         maximumAge: TimeInterval = maximumAge,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Reading {
-        let url = home.appendingPathComponent(".claude/\(stateFilename)")
-        guard let state = parse(url) else { return .missing }
+        guard let state = parse(stateFileURL(home: home)) else { return .missing }
         return now.timeIntervalSince(state.capturedAt) <= maximumAge
             ? .fresh(state)
             : .stale(state)

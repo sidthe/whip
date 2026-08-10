@@ -20,6 +20,11 @@ final class UsageStore: ObservableObject {
     @Published private(set) var forcedRest = UserDefaults.standard.bool(forKey: MonitorSettings.Key.forcedRest)
 
     private var refreshTask: Task<Void, Never>?
+    private var watcher: FileWatcher?
+    /// The transcript scan is the expensive half and only feeds a cost
+    /// estimate, so it runs far less often than the quota check.
+    private var lastScan: Date?
+    private var lastEstimate: ClaudeUsageRepository.Estimate?
     /// Refresh is called from the timer, the toggle, Save, and the refresh
     /// button. Without single-flighting, a slow scan started before a toggle
     /// can resume afterwards and publish the pre-toggle decision — the UI then
@@ -27,16 +32,25 @@ final class UsageStore: ObservableObject {
     private var inFlight: Task<Void, Never>?
     private var generation = 0
     private var lastPublishedState: LoopState?
-    private var lastPublishedPercentage: Int?
+    private var lastPublishedPercentage: Int??
 
     init(startPolling: Bool = true) {
         checkForUnmanagedLoopFile()
         guard startPolling else { return }
+
+        // React to the quota file changing rather than asking every 15 seconds
+        // whether it has. It only changes when Claude Code responds.
+        watcher = FileWatcher(url: OfficialRateLimitState.stateFileURL()) { [weak self] in
+            Task { @MainActor in await self?.refresh() }
+        }
+        watcher?.start()
+
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.refresh()
-                try? await Task.sleep(for: .seconds(15))
+                let interval = self.nextPollInterval()
+                try? await Task.sleep(for: .seconds(interval))
             }
         }
     }
@@ -44,11 +58,30 @@ final class UsageStore: ObservableObject {
     func stop() {
         refreshTask?.cancel()
         refreshTask = nil
+        watcher?.stop()
+        watcher = nil
+    }
+
+    /// How long to sleep before the next unprompted check.
+    ///
+    /// The watcher handles anything that actually happens, so this timer is a
+    /// safety net and a clock for the reset boundary — not the primary signal.
+    /// While resting there is nothing to learn until the window resets, so it
+    /// sleeps until then instead of waking four times a minute to re-read the
+    /// same number.
+    private func nextPollInterval() -> TimeInterval {
+        guard snapshot.loopState == .resting else { return 60 }
+        let untilReset = snapshot.resetAt.timeIntervalSinceNow
+        guard untilReset > 0 else { return 60 }
+        // Wake a little before the reset so the loop resumes promptly, and cap
+        // the sleep so a wrong clock cannot strand it.
+        return min(max(untilReset - 15, 30), 900)
     }
 
     // MARK: - Refresh
 
-    func refresh() async {
+    func refresh(rescanTranscripts: Bool = false) async {
+        if rescanTranscripts { lastScan = nil }
         inFlight?.cancel()
         let task = Task { await performRefresh() }
         inFlight = task
@@ -77,12 +110,25 @@ final class UsageStore: ObservableObject {
         }
 
         let currentSettings = settings
-        let estimate: Result<ClaudeUsageRepository.Estimate, Error>
-        do {
-            let repository = ClaudeUsageRepository(settings: currentSettings)
-            estimate = .success(try await Task.detached { try repository.estimate() }.value)
-        } catch {
-            estimate = .failure(error)
+        var estimate: Result<ClaudeUsageRepository.Estimate, Error>
+        // Scanning transcripts is the only expensive thing Whip does, and it
+        // feeds a cost estimate rather than any decision. Once every five
+        // minutes is plenty; the quota check is what needs to be prompt.
+        let scanIsDue = lastScan.map { Date().timeIntervalSince($0) >= 300 } ?? true
+        if scanIsDue || lastEstimate == nil {
+            do {
+                let repository = ClaudeUsageRepository(settings: currentSettings)
+                let values = try await Task.detached { try repository.estimate() }.value
+                estimate = .success(values)
+                lastEstimate = values
+                lastScan = Date()
+            } catch {
+                estimate = .failure(error)
+            }
+        } else if let cached = lastEstimate {
+            estimate = .success(cached)
+        } else {
+            estimate = .failure(WhipError.transcriptsDirectoryMissing(path: currentSettings.claudeProjectsPath))
         }
 
         // A refresh that started earlier must not overwrite a newer one.
@@ -140,7 +186,7 @@ final class UsageStore: ObservableObject {
     /// throttled. Only nudge it when something a viewer would notice changed.
     private func publishWidgetSnapshotIfChanged(_ next: UsageSnapshot) {
         try? SnapshotStore.write(next)
-        let percentage = Int(next.usageFraction * 100)
+        let percentage = next.quotaFraction.map { Int($0 * 100) }
         guard next.loopState != lastPublishedState || percentage != lastPublishedPercentage else { return }
         lastPublishedPercentage = percentage
         guard SnapshotStore.isSharingWithWidget else { return }
@@ -164,10 +210,36 @@ final class UsageStore: ObservableObject {
         Task { await refresh() }
     }
 
+    // Settings apply immediately, so there is no Save button to forget.
+    func setManagesLoopFile(_ manage: Bool) {
+        var updated = settings
+        updated.managesLoopFile = manage
+        saveSettings(updated)
+    }
+
+    func setTokenLimit(_ limit: Int) {
+        var updated = settings
+        updated.tokenLimit = limit
+        saveSettings(updated)
+    }
+
+    func setResetHour(_ hour: Int) {
+        var updated = settings
+        updated.resetHour = hour
+        saveSettings(updated)
+    }
+
+    func setTranscriptsPath(_ path: String) {
+        var updated = settings
+        updated.claudeProjectsPath = path
+        saveSettings(updated)
+    }
+
     func saveSettings(_ newSettings: MonitorSettings) {
+        let pathChanged = newSettings.claudeProjectsPath != settings.claudeProjectsPath
         settings = newSettings
         settings.save()
-        Task { await refresh() }
+        Task { await refresh(rescanTranscripts: pathChanged) }
     }
 
     /// Rewrite the loop file now, rather than waiting out the interval.

@@ -1,133 +1,193 @@
 import SwiftUI
 import AppKit
 
+/// Settings applies changes immediately, the way macOS settings normally do.
+///
+/// The previous version was a single `Form` of `LabeledContent` rows with
+/// paragraph-long captions, which macOS lays out as a narrow right-aligned
+/// label column plus a value column — so section headers rendered as values and
+/// every explanation truncated with an ellipsis. Short labels, grouped
+/// sections, and help popovers for the detail.
 struct SettingsView: View {
     @EnvironmentObject private var store: UsageStore
-    @State private var draft = MonitorSettings.defaults
 
     var body: some View {
         Form {
-            Section("Loop control") {
-                Toggle("Manage ~/.claude/loop.md", isOn: $draft.managesLoopFile)
-                Text("Whip keeps one global loop file in one of two states: work the backlog while there is quota, rest when there is none. Claude Code reads it for any repository that does not have its own `.claude/loop.md`, so you choose which repository is being worked on simply by starting `/loop` there.")
-                    .font(.caption).foregroundStyle(.secondary)
+            loopSection
+            quotaSection
+            estimateSection
+        }
+        .formStyle(.grouped)
+        .frame(width: 520, height: 560)
+    }
 
-                LabeledContent("Current state") {
-                    Label(store.snapshot.loopState.displayName, systemImage: store.snapshot.loopState.iconName)
-                        .foregroundStyle(store.snapshot.loopState == .resting ? Color.orange : Color.primary)
-                }
-                if !store.snapshot.loopStateReason.isEmpty {
-                    Text(store.snapshot.loopStateReason)
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if let loopFileError = store.loopFileError {
-                    Label(loopFileError, systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(Brand.paused)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+    // MARK: - Loop
 
-                HStack {
-                    Button("Write now") { store.writeLoopFileNow() }
-                        .disabled(!draft.managesLoopFile)
-                    Button("Reveal in Finder") {
+    private var loopSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                WhipMark(state: store.snapshot.loopState)
+                    .frame(width: 22, height: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(store.snapshot.loopState.displayName)
+                        .font(.body.weight(.medium))
+                    if !store.snapshot.loopStateReason.isEmpty {
+                        Text(store.snapshot.loopStateReason)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+            }
+            .padding(.vertical, 2)
+
+            Toggle("Manage the loop file", isOn: Binding(
+                get: { store.settings.managesLoopFile },
+                set: { store.setManagesLoopFile($0) }
+            ))
+            .help("""
+                Whip keeps ~/.claude/loop.md in one of two states: work the \
+                backlog while there is quota, rest when there is none. Turn this \
+                off to leave the file completely alone.
+                """)
+
+            LabeledContent("File") {
+                HStack(spacing: 6) {
+                    Text(LoopFileController.fileURL.path)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.head)
+                    Button {
                         NSWorkspace.shared.activateFileViewerSelecting([LoopFileController.fileURL])
+                    } label: {
+                        Image(systemName: "folder")
                     }
-                    if let message = store.loopFileMessage {
-                        Text(message).font(.caption).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
-                }
-
-                Text("Resting from \(Int(LoopFileController.fiveHourPauseThreshold))% of the 5-hour quota, or \(Int(LoopFileController.weeklyPauseThreshold))% of the weekly one, until that window resets. Turning the menu-bar switch off forces resting whatever the quota says.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Claude Code quota") {
-                if let percentage = store.snapshot.officialUsagePercentage {
-                    LabeledContent("5-hour usage") {
-                        Text("\(Int(percentage))% used").monospacedDigit()
-                    }
-                    LabeledContent("5-hour reset") {
-                        Text(store.snapshot.resetAt.formatted(date: .abbreviated, time: .shortened))
-                    }
-                    if let percentage = store.snapshot.officialWeeklyUsagePercentage {
-                        LabeledContent("Weekly usage") {
-                            Text("\(Int(percentage))% used").monospacedDigit()
-                        }
-                    }
-                    if let reset = store.snapshot.officialWeeklyResetAt {
-                        LabeledContent("Weekly reset") {
-                            Text(reset.formatted(date: .abbreviated, time: .shortened))
-                        }
-                    }
-                    Text("Captured locally from Claude Code’s status line. Cost and token figures are estimates read from transcripts.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    // The bridge only runs while a session is alive, so a
-                    // frozen file is the normal state between sessions — say so
-                    // rather than presenting its last number as current.
-                    Text(store.snapshot.quotaAge.caption()
-                        ?? "Waiting for Claude Code’s next status-line update.")
-                        .font(.caption).foregroundStyle(.orange)
-                    Text("Whip treats unknown quota as available, because refusing to work while nothing is running would deadlock the loop: nothing running is exactly what makes the data go stale.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Local estimate") {
-                PathPicker(title: "Claude projects", path: $draft.claudeProjectsPath)
-                Text("Where Claude Code keeps its `*.jsonl` transcripts — normally `~/.claude/projects`. Read locally to estimate cost; nothing leaves this machine and nothing here affects the loop.")
-                    .font(.caption).foregroundStyle(.secondary)
-
-                LabeledContent("Token limit") {
-                    TextField("", value: $draft.tokenLimit, format: .number)
-                        .multilineTextAlignment(.trailing).frame(width: 110)
-                }
-                LabeledContent("Window resets at") {
-                    Picker("", selection: $draft.resetHour) {
-                        ForEach(0..<24, id: \.self) { hour in
-                            Text(String(format: "%02d:00", hour)).tag(hour)
-                        }
-                    }
-                    .labelsHidden().frame(width: 110)
-                }
-                Text("Reference values for the estimate only, used when no official quota reading is available.")
-                    .font(.caption).foregroundStyle(.secondary)
-
-                if store.snapshot.unpricedTokens > 0 {
-                    Label(
-                        "\(store.snapshot.unpricedTokens.formatted()) tokens came from models with no price set, so the cost is an undercount.",
-                        systemImage: "info.circle"
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
+                    .buttonStyle(.borderless)
+                    .help("Reveal in Finder")
                 }
             }
 
             HStack {
+                Button("Write now") { store.writeLoopFileNow() }
+                    .disabled(!store.settings.managesLoopFile)
+                if let message = store.loopFileMessage {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
                 Spacer()
-                Button("Save") { store.saveSettings(draft) }.keyboardShortcut(.defaultAction)
             }
-        }
-        .padding(20)
-        .frame(width: 560)
-        .onAppear { draft = store.settings }
-    }
-}
 
-private struct PathPicker: View {
-    let title: String
-    @Binding var path: String
-    var body: some View {
-        HStack {
-            Text(title)
-            TextField("Choose folder", text: $path)
-            Button("Choose…") {
-                let panel = NSOpenPanel()
-                panel.canChooseFiles = false
-                panel.canChooseDirectories = true
-                panel.allowsMultipleSelection = false
-                if panel.runModal() == .OK { path = panel.url?.path ?? path }
+            if let loopFileError = store.loopFileError {
+                Label(loopFileError, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+        } header: {
+            Text("Loop")
+        } footer: {
+            Text("Rests at \(Int(LoopFileController.fiveHourPauseThreshold))% of the 5-hour quota or \(Int(LoopFileController.weeklyPauseThreshold))% of the weekly one, until that window resets. The menu-bar switch forces resting regardless.")
+                .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    // MARK: - Quota
+
+    private var quotaSection: some View {
+        Section {
+            if let percentage = store.snapshot.officialUsagePercentage {
+                LabeledContent("5-hour") {
+                    Text("\(Int(percentage))% · resets \(store.snapshot.resetAt.formatted(date: .omitted, time: .shortened))")
+                        .monospacedDigit()
+                }
+                if let weekly = store.snapshot.officialWeeklyUsagePercentage {
+                    LabeledContent("Weekly") {
+                        Text(weeklyValue(weekly)).monospacedDigit()
+                    }
+                }
+            } else {
+                Label(
+                    store.snapshot.quotaAge.caption() ?? "Waiting for Claude Code's next response.",
+                    systemImage: "clock.badge.exclamationmark"
+                )
+                .font(.callout).foregroundStyle(Brand.paused)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("Claude Code quota")
+        } footer: {
+            Text("Captured locally from Claude Code's status line, which only runs while a session is live. Unknown quota counts as available — resting on missing data would stop the loop restarting itself.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func weeklyValue(_ percentage: Double) -> String {
+        guard let reset = store.snapshot.officialWeeklyResetAt else { return "\(Int(percentage))%" }
+        return "\(Int(percentage))% · resets \(reset.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    // MARK: - Estimate
+
+    private var estimateSection: some View {
+        Section {
+            LabeledContent("Transcripts") {
+                HStack(spacing: 6) {
+                    Text(abbreviated(store.settings.claudeProjectsPath))
+                        .font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.head)
+                    Button("Choose…") { chooseTranscriptsFolder() }
+                }
+            }
+            LabeledContent("Reference limit") {
+                TextField("", value: Binding(
+                    get: { store.settings.tokenLimit },
+                    set: { store.setTokenLimit($0) }
+                ), format: .number)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 110)
+            }
+            LabeledContent("Window resets at") {
+                Picker("", selection: Binding(
+                    get: { store.settings.resetHour },
+                    set: { store.setResetHour($0) }
+                )) {
+                    ForEach(0..<24, id: \.self) { hour in
+                        Text(String(format: "%02d:00", hour)).tag(hour)
+                    }
+                }
+                .labelsHidden().frame(width: 110)
+            }
+
+            if store.snapshot.unpricedTokens > 0 {
+                Label(
+                    "\(store.snapshot.unpricedTokens.formatted()) tokens came from models with no price set, so the cost is an undercount.",
+                    systemImage: "info.circle"
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if let estimateError = store.estimateError {
+                Label(estimateError, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("Cost estimate")
+        } footer: {
+            Text("Read locally from Claude Code's transcripts. Affects nothing but the cost figure — never the loop. Nothing leaves this machine.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func abbreviated(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
+    }
+
+    private func chooseTranscriptsFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: store.settings.claudeProjectsPath)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.setTranscriptsPath(url.path)
     }
 }

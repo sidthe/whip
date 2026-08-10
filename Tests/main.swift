@@ -466,16 +466,37 @@ section("UsageSnapshot")
 
 var snapshot = UsageSnapshot(resetAt: now, tokenLimit: 1000)
 snapshot.tokens = 250
-equal(snapshot.usageFraction, 0.25, "the local estimate fraction is tokens over the limit")
+
+// The reported flapping: a stale reading fell back to the local estimate,
+// which counts every token in the window against an arbitrary reference and so
+// clamps to 100% on any normal day. The two must never share a display.
+check(snapshot.quotaFraction == nil, "no quota fraction without a live official reading")
+equal(snapshot.estimateFraction, 0.25, "the local estimate keeps its own scale")
+snapshot.tokens = 65_318_476
+snapshot.tokenLimit = 88_000
+check(snapshot.quotaFraction == nil,
+      "a huge local estimate still yields no quota fraction — this was the 96%/100% flap")
+equal(snapshot.estimateFraction, 1, "the estimate itself still clamps for its own gauge")
+
 snapshot.officialUsagePercentage = 91
-equal(snapshot.usageFraction, 0.91, "an official percentage is converted from 0-100 to 0-1")
+equal(snapshot.quotaFraction, 0.91, "an official percentage is converted from 0-100 to 0-1")
 snapshot.officialUsagePercentage = 140
-equal(snapshot.usageFraction, 1, "an over-100 percentage clamps to full")
+equal(snapshot.quotaFraction, 1, "an over-100 percentage clamps to full")
 snapshot.officialUsagePercentage = -5
-equal(snapshot.usageFraction, 0, "a negative percentage clamps to empty")
+equal(snapshot.quotaFraction, 0, "a negative percentage clamps to empty")
 snapshot.officialUsagePercentage = nil
 snapshot.tokenLimit = 0
-equal(snapshot.usageFraction, 0, "a zero token limit does not divide by zero")
+equal(snapshot.estimateFraction, 0, "a zero token limit does not divide by zero")
+
+// Resting shows when work resumes; a percentage is not actionable there.
+snapshot.officialUsagePercentage = 100
+snapshot.loopState = .resting
+snapshot.resetAt = now.addingTimeInterval(3600)
+check(snapshot.menuBarText(now: now).contains(":"), "resting shows the reset time, not a percentage")
+snapshot.loopState = .active
+equal(snapshot.menuBarText(now: now), "100%", "working shows the percentage")
+snapshot.officialUsagePercentage = nil
+equal(snapshot.menuBarText(now: now), "—", "no live reading shows an em dash, not an invented number")
 
 // A snapshot written by one build is decoded by the widget from another.
 snapshot.quotaAge = .stale(capturedAt: now)
@@ -505,7 +526,7 @@ equal(UsageSnapshot.QuotaAge.elapsed(since: now.addingTimeInterval(-47 * 3600), 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 96
+let expectedChecks = 102
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")
