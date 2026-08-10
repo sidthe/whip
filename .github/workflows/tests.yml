@@ -6,12 +6,20 @@ on:
 
 jobs:
   test:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Swift version
-        run: swift --version
+      # XcodeGen emits the current project format (objectVersion 77), which
+      # needs Xcode 16.3 or newer. An older Xcode fails with "future Xcode
+      # project file format" before it compiles anything.
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          ls /Applications | grep -i '^Xcode' || true
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+          swift --version
 
       # WhipCore is Foundation-only and its tests are a plain executable, so
       # this needs no Xcode project and no XCTest bundle.
@@ -26,6 +34,10 @@ jobs:
 
       # The app target pulls in SwiftUI, AppKit and WidgetKit, so building it
       # is what proves the UI layer and the bundled templates are wired up.
+      #
+      # Run xcodebuild directly. Piping it through a formatter makes the step's
+      # exit code the formatter's, so a failing build reports success — which is
+      # exactly what happened the first time this workflow ran.
       - name: Build the app
         run: |
           xcodebuild build \
@@ -33,10 +45,17 @@ jobs:
             -scheme Whip \
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            | xcpretty || xcodebuild build \
-            -project Whip.xcodeproj \
-            -scheme Whip \
-            -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY=""
+
+      # Proves the two templates are actually inside the built bundle. Without
+      # them the app compiles but cannot write a loop file at runtime.
+      - name: Check the templates were bundled
+        run: |
+          set -euo pipefail
+          app="$(find ~/Library/Developer/Xcode/DerivedData -name 'Whip.app' -type d -print -quit)"
+          test -n "$app" || { echo "no built Whip.app found"; exit 1; }
+          for template in loop-active.md loop-resting.md; do
+            test -f "$app/Contents/Resources/$template" \
+              || { echo "missing from bundle: $template"; exit 1; }
+            echo "bundled: $template"
+          done

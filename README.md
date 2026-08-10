@@ -4,6 +4,8 @@ A privacy-first macOS 13+ menu-bar app that reads Claude Code's local JSONL sess
 
 ## Generate and run
 
+**Requires macOS 13+ to run, and Xcode 16.3+ to build** — XcodeGen emits the current project format, which older Xcode versions refuse to open.
+
 This repository is an [XcodeGen](https://github.com/yonaskolb/XcodeGen) project. The `.xcodeproj` is generated, not committed — generate it first:
 
 ```bash

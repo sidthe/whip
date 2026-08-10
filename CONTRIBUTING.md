@@ -2,6 +2,9 @@
 
 ## Getting set up
 
+Xcode 16.3 or newer — XcodeGen emits the current project format and earlier
+Xcode versions cannot open it.
+
 ```bash
 brew install xcodegen
 xcodegen generate
