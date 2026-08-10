@@ -78,12 +78,40 @@ Clear `WHIP_APP_GROUP` in `project.yml` and both files under `Supporting/` to
 trade the widget away and never see the prompt. See
 [configuration](configuration.md).
 
-## The widget shows nothing
+## The widget shows nothing, or "Failed to load widget"
 
-The widget reads a small snapshot the app writes into their shared App Group
-container. If it shows "Open Whip", either Whip has not run yet, or the App
-Group is not configured — check `WHIP_APP_GROUP` in `project.yml` matches both
-files under `Supporting/`. See [configuration](configuration.md).
+**Do not run the `WhipWidget` scheme directly.** Xcode launches its WidgetKit
+Simulator, which is not a supported host for a macOS widget and typically fails
+with `WidgetDocument.Error error 5`. Run the **Whip** scheme instead, then add
+the widget from the gallery: right-click the desktop (or open Notification
+Centre) → Edit Widgets → Whip.
+
+**The build must be signed.** An unsigned build gets an ad-hoc signature with no
+entitlements, which means:
+
+- the App Group is stripped, so the widget can read nothing the app writes, and
+- WidgetKit never registers the extension, so it does not appear in the gallery
+  at all.
+
+Check what you have:
+
+```bash
+codesign -d --entitlements - "/Applications/Whip.app/Contents/PlugIns/Whip Widget.appex"
+pluginkit -mAvvv -p com.apple.widgetkit-extension | grep -i whip
+```
+
+The first should list `com.apple.security.application-groups`; the second should
+find the extension. If the entitlements are empty or nothing is registered,
+rebuild with a signing identity — `./scripts/install.sh` picks one up
+automatically, and says which it used.
+
+You need an Apple Development identity for this. Open Xcode → Settings →
+Accounts and sign in; a free Apple ID is enough. Without one the app still works
+fully — only the widget is unavailable.
+
+**The app must have been launched from where it is installed.** Widget
+registration happens through LaunchServices, so a bundle sitting in DerivedData
+is not discovered. Install it to `/Applications` and open it once.
 
 ## The build fails with "future Xcode project file format"
 

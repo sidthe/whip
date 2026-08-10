@@ -6,6 +6,7 @@
 #   ./scripts/install.sh                 build, install to /Applications, wire up
 #   ./scripts/install.sh --prefix ~/Applications
 #   ./scripts/install.sh --no-statusline just the app
+#   ./scripts/install.sh --unsigned      skip code signing (the widget will not work)
 #   ./scripts/install.sh --dry-run       print what would happen
 #
 # Every step is idempotent: running it twice changes nothing the second time.
@@ -15,6 +16,7 @@ set -euo pipefail
 PREFIX="/Applications"
 INSTALL_STATUSLINE=1
 DRY_RUN=0
+SIGNED=1
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,6 +30,10 @@ while [[ $# -gt 0 ]]; do
     ;;
   --no-statusline)
     INSTALL_STATUSLINE=0
+    shift
+    ;;
+  --unsigned)
+    SIGNED=0
     shift
     ;;
   --dry-run)
@@ -95,17 +101,50 @@ echo "  xcodegen $(xcodegen --version 2>&1 | tr -d '\n')"
 say "Generating the Xcode project"
 run xcodegen generate --quiet
 
+# The widget extension needs a real signature.
+#
+# An unsigned build gets an ad-hoc signature with NO entitlements, so the App
+# Group is stripped, the widget cannot read anything the app writes, and
+# WidgetKit will not register the extension at all — it never appears in the
+# gallery. The app itself works fine either way.
+team=""
+if ((SIGNED)); then
+  identity="$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 "Apple Develop")" || identity=""
+  if [[ -n $identity ]]; then
+    team="$(sed -n 's/.*(\([A-Z0-9]\{6,\}\))".*/\1/p' <<<"$identity")"
+    echo "  signing as: $(sed -n 's/.*"\(.*\)".*/\1/p' <<<"$identity")"
+  else
+    warn "No Apple Development identity found. Building unsigned — the app will
+       work, but the widget cannot be registered or read any data. Open Xcode,
+       sign in under Settings → Accounts, then re-run this script."
+    SIGNED=0
+  fi
+fi
+
 say "Building Whip (Release)"
 build_dir="$repo_root/.build/xcode"
-run xcodebuild build \
-  -project Whip.xcodeproj \
-  -scheme Whip \
-  -configuration Release \
-  -destination 'platform=macOS' \
-  -derivedDataPath "$build_dir" \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGN_IDENTITY="" \
-  -quiet
+if ((SIGNED)); then
+  run xcodebuild build \
+    -project Whip.xcodeproj \
+    -scheme Whip \
+    -configuration Release \
+    -destination 'platform=macOS' \
+    -derivedDataPath "$build_dir" \
+    -allowProvisioningUpdates \
+    CODE_SIGN_STYLE=Automatic \
+    DEVELOPMENT_TEAM="$team" \
+    -quiet
+else
+  run xcodebuild build \
+    -project Whip.xcodeproj \
+    -scheme Whip \
+    -configuration Release \
+    -destination 'platform=macOS' \
+    -derivedDataPath "$build_dir" \
+    CODE_SIGNING_ALLOWED=NO \
+    CODE_SIGN_IDENTITY="" \
+    -quiet
+fi
 
 app="$build_dir/Build/Products/Release/Whip.app"
 if ((DRY_RUN)); then
@@ -212,6 +251,11 @@ say "Done"
 cat <<EOF
 
   Open Whip from $PREFIX, or:   open -a Whip
+
+  The widget: right-click the desktop (or open Notification Centre) → Edit
+  Widgets → Whip. It appears only once the app has been launched at least once
+  from $PREFIX. Running the WhipWidget scheme directly in Xcode is not a
+  supported path and fails with "Failed to load widget".
 
   The quota figures appear after Claude Code's next response — the bridge only
   runs while a session is alive. Until then Whip shows a local estimate and says
