@@ -202,7 +202,8 @@ All state stays in `~/.claude` and the app's own container.
 ```bash
 make test     # 135 checks: WhipKit suite + statusline bridge, no Xcode needed
 make build    # Release build
-make check    # the above, plus the secret/PII scan
+make lint     # shellcheck the scripts, exactly as CI does
+make check    # the above, plus shellcheck and the secret/PII scan
 make hooks    # install the local secret-scan git hooks
 make help     # everything else
 ```

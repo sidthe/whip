@@ -120,7 +120,7 @@ if ((SIGNED)); then
     team="$(
       security find-certificate -c "$cn" -p 2>/dev/null |
         openssl x509 -noout -subject 2>/dev/null |
-        tr '/,' '\n\n' |
+        tr '/,' '\n' |
         sed -n 's/^[[:space:]]*OU[[:space:]]*=[[:space:]]*//p' |
         head -1
     )"

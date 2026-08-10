@@ -61,8 +61,12 @@ scan: ## Run the secret and PII scanner over tracked files and history
 	python3 .github/secret-scan.py --tracked
 	python3 .github/secret-scan.py --history
 
+.PHONY: lint
+lint: ## Shellcheck the scripts, exactly as CI does
+	shellcheck scripts/*.sh
+
 .PHONY: check
-check: test scan ## Everything CI runs that does not need Xcode
+check: test lint scan ## Everything CI runs that does not need Xcode
 
 .PHONY: clean
 clean: ## Remove build output
