@@ -47,6 +47,18 @@ func render(_ view: some View, size: CGSize, to url: URL) {
     print("wrote \(url.lastPathComponent)")
 }
 
+/// Renders at the view's own height rather than a guessed one.
+///
+/// The fixed heights this started with left a band of empty space above and
+/// below every popover — invisible in review, obvious once a render was pasted
+/// into the README as a screenshot.
+@MainActor
+func renderFitting(_ view: some View, width: CGFloat, to url: URL) {
+    let probe = NSHostingView(rootView: AnyView(view.frame(width: width)))
+    probe.layoutSubtreeIfNeeded()
+    render(view, size: CGSize(width: width, height: max(probe.fittingSize.height, 80)), to: url)
+}
+
 @MainActor
 func store(_ configure: (inout UsageSnapshot) -> Void) -> UsageStore {
     let store = UsageStore(startPolling: false)
@@ -75,11 +87,11 @@ MainActor.assumeIsolated {
         $0.loopStateReason = "5-hour quota at 62% — working"
         $0.quotaAge = .live
     }
-    render(UsagePopoverView().environmentObject(working),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(working),
+           width: 340,
            to: output.appendingPathComponent("popover-working.png"))
-    render(SettingsView().environmentObject(working),
-           size: CGSize(width: 520, height: 640),
+    renderFitting(SettingsView().environmentObject(working),
+           width: 520,
            to: output.appendingPathComponent("settings.png"))
 
     // The case the rows read past: plenty of the 5-hour window left, and the
@@ -92,8 +104,8 @@ MainActor.assumeIsolated {
         $0.loopStateReason = "5-hour quota at 21% — working"
         $0.quotaAge = .live
     }
-    render(UsagePopoverView().environmentObject(weeklyNearlyGone),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(weeklyNearlyGone),
+           width: 340,
            to: output.appendingPathComponent("popover-weekly-nearly-gone.png"))
 
     let noWeekly = store {
@@ -102,8 +114,8 @@ MainActor.assumeIsolated {
         $0.loopStateReason = "5-hour quota at 62% — working"
         $0.quotaAge = .live
     }
-    render(UsagePopoverView().environmentObject(noWeekly),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(noWeekly),
+           width: 340,
            to: output.appendingPathComponent("popover-no-weekly.png"))
 
     let resting = store {
@@ -114,8 +126,8 @@ MainActor.assumeIsolated {
         $0.loopStateReason = "5-hour quota at 100%, resting until 14:10"
         $0.quotaAge = .live
     }
-    render(UsagePopoverView().environmentObject(resting),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(resting),
+           width: 340,
            to: output.appendingPathComponent("popover-resting.png"))
 
     let stale = store {
@@ -123,8 +135,8 @@ MainActor.assumeIsolated {
         $0.loopStateReason = "No quota data — assuming quota is available"
         $0.quotaAge = .stale(capturedAt: Date().addingTimeInterval(-7 * 3600))
     }
-    render(UsagePopoverView().environmentObject(stale),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(stale),
+           width: 340,
            to: output.appendingPathComponent("popover-stale.png"))
 
     // Billed through the Anthropic API: no windows, and nothing wrong. This one
@@ -136,11 +148,11 @@ MainActor.assumeIsolated {
         $0.quotaAge = .noQuota
         $0.provenance = .noQuota
     }
-    render(UsagePopoverView().environmentObject(noQuota),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(noQuota),
+           width: 340,
            to: output.appendingPathComponent("popover-no-quota.png"))
-    render(SettingsView().environmentObject(noQuota),
-           size: CGSize(width: 520, height: 600),
+    renderFitting(SettingsView().environmentObject(noQuota),
+           width: 520,
            to: output.appendingPathComponent("settings-no-quota.png"))
     render(UsageMenuBarLabel(snapshot: noQuota.snapshot).padding(6),
            size: CGSize(width: 90, height: 30),
@@ -154,11 +166,11 @@ MainActor.assumeIsolated {
         $0.loopStateReason = "The 5-hour window has rolled over — working"
         $0.quotaAge = .rolledOver
     }
-    render(UsagePopoverView().environmentObject(rolledOver),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(rolledOver),
+           width: 340,
            to: output.appendingPathComponent("popover-rolled-over.png"))
-    render(SettingsView().environmentObject(rolledOver),
-           size: CGSize(width: 520, height: 600),
+    renderFitting(SettingsView().environmentObject(rolledOver),
+           width: 520,
            to: output.appendingPathComponent("settings-rolled-over.png"))
 
     // Resting on a reading that is old but still inside the window it named.
@@ -169,11 +181,11 @@ MainActor.assumeIsolated {
             + Date().addingTimeInterval(40 * 60).formatted(date: .omitted, time: .shortened)
         $0.quotaAge = .stale(capturedAt: Date().addingTimeInterval(-20 * 60))
     }
-    render(UsagePopoverView().environmentObject(holding),
-           size: CGSize(width: 340, height: 430),
+    renderFitting(UsagePopoverView().environmentObject(holding),
+           width: 340,
            to: output.appendingPathComponent("popover-holding.png"))
-    render(SettingsView().environmentObject(holding),
-           size: CGSize(width: 520, height: 600),
+    renderFitting(SettingsView().environmentObject(holding),
+           width: 520,
            to: output.appendingPathComponent("settings-holding.png"))
 
     // The widget is the surface glanced at without opening anything, so its
