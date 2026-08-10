@@ -15,6 +15,11 @@ The `.xcodeproj` is generated from `project.yml` and is not committed. Change
 targets, bundle identifiers or build settings in `project.yml` and regenerate —
 edits made in Xcode's project editor will be lost.
 
+The two schemes, **Whip** and **WhipWidget**, are generated from `project.yml`
+as well. If the scheme dropdown ever shows only one of them, the project is
+stale: regenerate and reopen it. Do not recreate the scheme in Xcode — the next
+`xcodegen generate` decides what exists.
+
 ## Running the tests
 
 ```bash

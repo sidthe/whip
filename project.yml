@@ -27,6 +27,41 @@ settings:
     # widget away and never see the prompt. See docs/configuration.md.
     WHIP_APP_GROUP: group.com.arcea.Whip
 
+# Declared, not left to Xcode.
+#
+# With no schemes here, XcodeGen emits none and Xcode autocreates them on open —
+# except that the autocreation is suppressed per target id in local user data
+# that survives `xcodegen generate`. The result was a project offering only
+# WhipWidget in the scheme dropdown, with the app itself unbuildable from the
+# UI. Shared schemes generated from this file cannot drift that way, and they
+# are the same ones CI and `make build` use.
+schemes:
+  Whip:
+    build:
+      targets:
+        Whip: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
+  WhipWidget:
+    build:
+      targets:
+        WhipWidget: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
 targets:
   Whip:
     type: application
