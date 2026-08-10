@@ -75,6 +75,14 @@ loop file itself.
 **Requirements** — macOS 13+, [Xcode](https://developer.apple.com/xcode/) 16.3+ to
 build, plus `xcodegen` and `jq`.
 
+**For the widget, you also need an Apple Development signing identity** — a free
+Apple ID is enough (Xcode → Settings → Accounts). The menu-bar app works
+without one; the widget does not, because an unsigned build loses the App Group
+it reads through and WidgetKit never registers it. `install.sh` finds an
+identity itself and tells you which one it is using; with none it warns, builds
+unsigned, and carries on. See
+[troubleshooting](docs/troubleshooting.md#the-widget-shows-nothing-or-failed-to-load-widget).
+
 ```bash
 brew install xcodegen jq
 git clone https://github.com/sidthe/whip.git
@@ -85,6 +93,10 @@ cd whip
 That builds Whip, installs it to `/Applications`, installs the statusline bridge
 into `~/.claude/`, and adds the one Claude Code setting that connects them. Every
 step is idempotent, and it refuses rather than guesses if anything is missing.
+
+Useful flags: `--prefix ~/Applications` to install elsewhere, `--no-statusline`
+for the app alone, `--unsigned` to skip signing deliberately, `--dry-run` to see
+what it would do.
 
 Then open it:
 
@@ -188,12 +200,16 @@ All state stays in `~/.claude` and the app's own container.
 ## Development
 
 ```bash
-make test     # WhipKit suite + statusline bridge, no Xcode needed
+make test     # 135 checks: WhipKit suite + statusline bridge, no Xcode needed
 make build    # Release build
 make check    # the above, plus the secret/PII scan
 make hooks    # install the local secret-scan git hooks
 make help     # everything else
 ```
+
+The suite is an executable target rather than an XCTest bundle, so it runs
+without Xcode — which also means `swift test` reports "no tests found". Use
+`make test`.
 
 `WhipKit` is the Foundation-only domain layer — every decision and every parse —
 packaged so the suite runs with the Swift toolchain alone. The tests read the
