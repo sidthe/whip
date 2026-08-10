@@ -240,9 +240,18 @@ to terminate the app twice. It wants one look on a real desktop.
 
 ## Next
 
-- Tag `v0.1.0` and make the repository public. The gates are green: 135 checks
-  pass, the secret/PII scan is clean across tracked files and the full history,
-  and `install.sh` completes on a machine signing for the first time.
+**Done since this list was written:** the repository is public, `v0.1.0` is
+tagged at the commit its changelog entry actually describes, and `v0.2.0`
+releases everything after it. GitHub secret scanning and push protection are on
+as a fourth layer under the project's own gate, and private vulnerability
+reporting is enabled so `SECURITY.md` points somewhere real.
+
+The audit that preceded publication found one leak, and it was in an image: the
+committed Settings screenshot carried the account's short username in an
+absolute path. Nothing in the text of any commit, and nothing in the history.
+The lesson is that a scanner reads files, and a screenshot is a file it cannot
+read.
+
 - Decide whether the local cost estimate earns its place, or whether the app
   should show quota and loop state only. M2 through M6 were one long argument
   against showing numbers that look authoritative and are not; the cost figure
