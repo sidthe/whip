@@ -100,39 +100,39 @@ func writeNoQuota(_ home: URL, capturedAt: Date) throws {
 
 section("LoopFileController.decide")
 
-equal(LoopFileController.decide(forcedRest: false, official: nil, now: now).state, .active,
+equal(LoopFileController.decide(forcedRest: false, reading: .missing, now: now).state, .active,
       "no telemetry is active — unknown must not stop work")
-equal(LoopFileController.decide(forcedRest: true, official: nil, now: now).state, .resting,
+equal(LoopFileController.decide(forcedRest: true, reading: .missing, now: now).state, .resting,
       "forced rest with no telemetry")
-equal(LoopFileController.decide(forcedRest: true, official: state(fiveHour: 1), now: now).state, .resting,
+equal(LoopFileController.decide(forcedRest: true, reading: .fresh(state(fiveHour: 1)), now: now).state, .resting,
       "forced rest overrides plentiful quota")
-equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 40), now: now).state, .active,
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 40)), now: now).state, .active,
       "40% is active")
-equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 84.9), now: now).state, .active,
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 84.9)), now: now).state, .active,
       "just below the threshold is active")
-equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 85), now: now).state, .resting,
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 85)), now: now).state, .resting,
       "exactly at the threshold rests")
-equal(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 100, reset: behind), now: now).state, .active,
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 100, reset: behind)), now: now).state, .active,
       "an elapsed reset means the window already refilled")
 equal(LoopFileController.decide(forcedRest: false,
-                                official: state(fiveHour: 10, weekly: 97, weeklyReset: ahead), now: now).state, .resting,
+                                reading: .fresh(state(fiveHour: 10, weekly: 97, weeklyReset: ahead)), now: now).state, .resting,
       "weekly quota rests even when the 5-hour window is fine")
 equal(LoopFileController.decide(forcedRest: false,
-                                official: state(fiveHour: 10, weekly: 94, weeklyReset: ahead), now: now).state, .active,
+                                reading: .fresh(state(fiveHour: 10, weekly: 94, weeklyReset: ahead)), now: now).state, .active,
       "weekly below its own threshold is active")
 equal(LoopFileController.decide(forcedRest: false,
-                                official: state(fiveHour: 10, weekly: 99, weeklyReset: behind), now: now).state, .active,
+                                reading: .fresh(state(fiveHour: 10, weekly: 99, weeklyReset: behind)), now: now).state, .active,
       "an elapsed weekly reset does not rest")
-check(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 40), now: now)
+check(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 40)), now: now)
         .reason.contains("40%"),
       "the working reason states the percentage used, matching the display")
 
-equal(LoopFileController.decide(forcedRest: false, official: nil, noPlanQuota: true, now: now).state,
+equal(LoopFileController.decide(forcedRest: false, reading: .noQuota(capturedAt: now), now: now).state,
       .active, "no plan quota is active — there is no window to run out of")
-check(LoopFileController.decide(forcedRest: false, official: nil, noPlanQuota: true, now: now)
+check(LoopFileController.decide(forcedRest: false, reading: .noQuota(capturedAt: now), now: now)
         .reason.contains("API billing"),
       "and the loop file says why, rather than claiming the data is missing")
-equal(LoopFileController.decide(forcedRest: true, official: nil, noPlanQuota: true, now: now).state,
+equal(LoopFileController.decide(forcedRest: true, reading: .noQuota(capturedAt: now), now: now).state,
       .resting, "forced rest still overrides it")
 
 // MARK: - Reading telemetry
@@ -166,9 +166,57 @@ withTemporaryDirectory("stale telemetry") { home in
     check(OfficialRateLimitState.load(now: now, home: home) == nil,
           "load hides stale data so it cannot be mistaken for live")
     equal(LoopFileController.decide(
-        forcedRest: false, official: OfficialRateLimitState.load(now: now, home: home), now: now).state,
-          .active, "stale telemetry does not rest — that would deadlock the loop")
+        forcedRest: false, reading: OfficialRateLimitState.read(now: now, home: home), now: now).state,
+          .active, "a stale reading below the threshold works — it is a floor, not a verdict")
 }
+
+section("holding a rest through a spent window")
+
+// The loop used to resume 15 minutes after Claude went quiet, with the window
+// still spent, because a stale reading was discarded entirely. Within one
+// window usage only rises, so an old reading is a lower bound on now: 100%
+// twenty minutes ago cannot have become 40%.
+func held(_ percentage: Double, ago: TimeInterval, resetIn: TimeInterval,
+          weekly: Double? = nil, weeklyResetIn: TimeInterval? = nil) -> OfficialRateLimitState.Reading {
+    .stale(OfficialRateLimitState(
+        fiveHourPercentage: percentage,
+        fiveHourResetAt: now.addingTimeInterval(resetIn),
+        sevenDayPercentage: weekly,
+        sevenDayResetAt: weeklyResetIn.map { now.addingTimeInterval($0) },
+        capturedAt: now.addingTimeInterval(-ago)
+    ))
+}
+
+let holding = LoopFileController.decide(
+    forcedRest: false, reading: held(100, ago: 20 * 60, resetIn: 40 * 60), now: now)
+equal(holding.state, .resting, "a spent window keeps resting while it is still spent")
+check(holding.reason.contains("20m ago"), "and the reason dates the figure rather than implying it is current")
+check(holding.reasonStatesResetTime, "the reason names the resume time, so the header does not repeat it")
+
+equal(LoopFileController.decide(
+    forcedRest: false, reading: held(100, ago: 90 * 60, resetIn: -60), now: now).state, .active,
+      "once the window it named has passed, the hold ends")
+equal(LoopFileController.decide(
+    forcedRest: false, reading: held(20, ago: 20 * 60, resetIn: 40 * 60), now: now).state, .active,
+      "a stale reading below the threshold never rests")
+equal(LoopFileController.decide(
+    forcedRest: false, reading: held(100, ago: 5 * 3600 + 1, resetIn: 40 * 60), now: now).state, .active,
+      "a nonsense reset instant cannot pin the loop past one window")
+equal(LoopFileController.decide(
+    forcedRest: true, reading: held(20, ago: 20 * 60, resetIn: 40 * 60), now: now).state, .resting,
+      "forced rest still wins")
+
+let weeklyHold = LoopFileController.decide(
+    forcedRest: false,
+    reading: held(10, ago: 30 * 60, resetIn: 40 * 60, weekly: 97, weeklyResetIn: 3 * 86_400),
+    now: now)
+equal(weeklyHold.state, .resting, "a spent weekly window holds too")
+check(weeklyHold.reason.contains("Weekly"), "and says which window it is holding for")
+equal(LoopFileController.decide(
+    forcedRest: false,
+    reading: held(10, ago: 8 * 86_400, resetIn: 40 * 60, weekly: 97, weeklyResetIn: 3 * 86_400),
+    now: now).state, .active,
+      "beyond a week even a weekly hold expires")
 
 withTemporaryDirectory("freshness boundary") { home in
     try writeTelemetry(home, percentage: 50, resetAt: ahead, capturedAt: now.addingTimeInterval(-899))
@@ -189,19 +237,39 @@ withTemporaryDirectory("fresh capture of a finished window") { home in
     }
     equal(s.fiveHourPercentage, 96, "the percentage is still reported")
     equal(LoopFileController.decide(
-        forcedRest: false, official: OfficialRateLimitState.load(now: now, home: home), now: now).state,
+        forcedRest: false, reading: OfficialRateLimitState.read(now: now, home: home), now: now).state,
           .active, "an elapsed window means work may continue")
 
-    // The reset time is the untrustworthy part, not the percentage: Claude Code
-    // keeps reporting the previous window's reset for a while after a rollover,
-    // and blanking the whole display through that lag made the app useless.
+    // M6 kept displaying the percentage here and hid only the reset instant, on
+    // the grounds that the reset was the untrustworthy part. That was half
+    // right: both arrived together and describe the same finished window, so
+    // trusting one and not the other left the menu bar reading a confident
+    // "100%" for a window that ended half an hour earlier. The percentage is
+    // now withheld too, and the surfaces say what they are waiting for.
     let engine = UsageEngine(home: home, templates: templates, now: { now })
     var settings = MonitorSettings.defaults
     settings.managesLoopFile = false
     let refreshed = engine.refresh(.init(
         settings: settings, forcedRest: false, estimate: nil, previousLoopState: nil))
-    check(refreshed.snapshot.quotaFraction != nil, "the percentage is still displayed")
-    check(refreshed.snapshot.resetAt == nil, "but a reset already in the past is not shown as one")
+    equal(refreshed.snapshot.quotaAge, .rolledOver, "the reading is current but its window is not")
+    check(refreshed.snapshot.quotaFraction == nil, "so no percentage is displayed")
+    check(refreshed.snapshot.resetAt == nil, "and a reset already in the past is not shown as one")
+    check(refreshed.snapshot.quotaAge.caption() == nil, "nothing is flagged as a fault")
+    check(refreshed.snapshot.quotaAge.note?.contains("rolled over") == true,
+          "the surfaces are told what they are waiting for")
+}
+
+withTemporaryDirectory("a finished 5-hour window does not blank the weekly one") { home in
+    // The two windows expire independently. Collapsing them meant a rolled-over
+    // 5-hour reading took a perfectly current weekly figure down with it.
+    try writeTelemetry(home, percentage: 96, resetAt: behind, capturedAt: now, weekly: 40)
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    var settings = MonitorSettings.defaults
+    settings.managesLoopFile = false
+    let refreshed = engine.refresh(.init(
+        settings: settings, forcedRest: false, estimate: nil, previousLoopState: nil))
+    check(refreshed.snapshot.quotaFraction == nil, "the spent 5-hour figure is withheld")
+    equal(refreshed.snapshot.officialWeeklyUsagePercentage, 40, "the weekly figure survives")
 }
 
 withTemporaryDirectory("a session with no plan quota") { home in
@@ -211,7 +279,7 @@ withTemporaryDirectory("a session with no plan quota") { home in
     } else {
         fail("a quota_source of none should read as .noQuota")
     }
-    equal(OfficialRateLimitState.read(now: now, home: home).age, .noQuota,
+    equal(OfficialRateLimitState.read(now: now, home: home).age(now: now), .noQuota,
           "and reports an age the surfaces can render without a warning")
     check(OfficialRateLimitState.load(now: now, home: home) == nil,
           "it is not a measurement, so the loop decision never sees it as one")
@@ -268,7 +336,7 @@ withTemporaryDirectory("first write") { home in
     let destination = home.appendingPathComponent(".claude/loop.md")
     check(!FileManager.default.fileExists(atPath: destination.path), "starting with no loop file")
 
-    let decision = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 20), now: now)
+    let decision = LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 20)), now: now)
     equal(try LoopFileController.write(decision, resumeAt: nil, to: destination, templates: templates),
           true, "first write creates the file")
     check(FileManager.default.fileExists(atPath: destination.path),
@@ -287,7 +355,7 @@ withTemporaryDirectory("first write") { home in
 
 withTemporaryDirectory("state transitions") { home in
     let destination = home.appendingPathComponent(".claude/loop.md")
-    let resting = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 92), now: now)
+    let resting = LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 92)), now: now)
     _ = try LoopFileController.write(resting, resumeAt: ahead, to: destination, templates: templates)
 
     var contents = try String(contentsOf: destination, encoding: .utf8)
@@ -303,7 +371,7 @@ withTemporaryDirectory("state transitions") { home in
     equal(try LoopFileController.write(resting, resumeAt: ahead, to: destination, templates: templates),
           false, "an unchanged rewrite is skipped so mtime stays stable")
 
-    let active = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 5), now: now)
+    let active = LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 5)), now: now)
     equal(try LoopFileController.write(active, resumeAt: nil, to: destination, templates: templates),
           true, "switching state rewrites")
     contents = try String(contentsOf: destination, encoding: .utf8)
@@ -313,7 +381,7 @@ withTemporaryDirectory("state transitions") { home in
 
 withTemporaryDirectory("forced rest") { home in
     let destination = home.appendingPathComponent(".claude/loop.md")
-    let forced = LoopFileController.decide(forcedRest: true, official: state(fiveHour: 5), now: now)
+    let forced = LoopFileController.decide(forcedRest: true, reading: .fresh(state(fiveHour: 5)), now: now)
     _ = try LoopFileController.write(forced, resumeAt: ahead, to: destination, templates: templates)
     let contents = try String(contentsOf: destination, encoding: .utf8)
     check(contents.contains("Stop this tick immediately"), "forced rest writes the resting body")
@@ -331,7 +399,7 @@ withTemporaryDirectory("symlinked loop file") { home in
     let link = home.appendingPathComponent("loop.md")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
 
-    let decision = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 10), now: now)
+    let decision = LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 10)), now: now)
     equal(try LoopFileController.write(decision, resumeAt: nil, to: link, templates: templates),
           true, "writing through a symlink succeeds")
     let written = try String(contentsOf: real, encoding: .utf8)
@@ -350,7 +418,7 @@ withTemporaryDirectory("directory in the way") { home in
     let canary = destination.appendingPathComponent("keep-me.txt")
     try "important".write(to: canary, atomically: true, encoding: .utf8)
 
-    let decision = LoopFileController.decide(forcedRest: false, official: state(fiveHour: 10), now: now)
+    let decision = LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 10)), now: now)
     do {
         _ = try LoopFileController.write(decision, resumeAt: nil, to: destination, templates: templates)
         fail("writing over a directory should throw, not delete it")
@@ -362,7 +430,7 @@ withTemporaryDirectory("directory in the way") { home in
 }
 
 withTemporaryDirectory("missing template") { home in
-    let decision = LoopFileController.decide(forcedRest: false, official: nil, now: now)
+    let decision = LoopFileController.decide(forcedRest: false, reading: .missing, now: now)
     do {
         _ = try LoopFileController.write(
             decision, resumeAt: nil,
@@ -653,6 +721,38 @@ withTemporaryDirectory("engine rests on a spent window") { home in
     check(written.contains("Stop this tick immediately"), "the engine wrote the resting template")
 }
 
+withTemporaryDirectory("engine holds the rest after Claude goes quiet") { home in
+    // Whip rests at 100%, Claude stops, and nothing refreshes the file. Fifteen
+    // minutes later the reading ages out — and the loop used to be told to work
+    // again with forty minutes of a spent window still to run.
+    let resetAt = now.addingTimeInterval(40 * 60)
+    try writeTelemetry(home, percentage: 100, resetAt: resetAt, capturedAt: now.addingTimeInterval(-20 * 60))
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: false, estimate: nil, previousLoopState: .resting))
+
+    equal(result.snapshot.loopState, .resting, "the rest holds until the window it named is over")
+    equal(result.snapshot.resetAt, resetAt, "the resume time comes from the reading that governed")
+    equal(result.snapshot.menuBarText(now: now), resetAt.formatted(date: .omitted, time: .shortened),
+          "so the menu bar shows when work resumes, not an em dash")
+    check(result.snapshot.quotaFraction == nil, "a lower bound is never displayed as a measurement")
+
+    let written = try String(contentsOf: LoopFileController.loopFileURL(home: home), encoding: .utf8)
+    check(written.contains("Stop this tick immediately"), "the resting template stays in place")
+    check(written.contains("20m ago"), "and the file dates the figure it is resting on")
+}
+
+withTemporaryDirectory("engine releases the hold when the window ends") { home in
+    try writeTelemetry(home, percentage: 100, resetAt: now.addingTimeInterval(-60),
+                       capturedAt: now.addingTimeInterval(-20 * 60))
+    let engine = UsageEngine(home: home, templates: templates, now: { now })
+    let result = engine.refresh(.init(
+        settings: engineSettings(home), forcedRest: false, estimate: nil, previousLoopState: .resting))
+
+    equal(result.snapshot.loopState, .active, "the window has refilled, so work resumes by itself")
+    check(result.snapshot.resetAt == nil, "and no elapsed instant is offered as a resume time")
+}
+
 withTemporaryDirectory("engine works through a session with no plan quota") { home in
     try writeNoQuota(home, capturedAt: now)
     let engine = UsageEngine(home: home, templates: templates, now: { now })
@@ -725,7 +825,7 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 136
+let expectedChecks = 159
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

@@ -31,32 +31,49 @@ enum LoopFileController {
         var reasonStatesResetTime = false
     }
 
-    /// Forced rest wins over quota; absent telemetry means active, because
+    /// How long a reading may go on governing after it stopped being current.
+    ///
+    /// Belt and braces only: a sane reset instant is at most one window after
+    /// its own capture, so "the window is still open" already implies the
+    /// reading is younger than the window. These stop a nonsense far-future
+    /// reset from pinning the loop indefinitely.
+    static let fiveHourHoldLimit: TimeInterval = 5 * 3600
+    static let weeklyHoldLimit: TimeInterval = 7 * 86_400
+
+    /// Forced rest wins over everything; genuinely unknown means active, because
     /// "unknown" must not stop work — the bridge only refreshes while a session
     /// is alive, so treating silence as exhaustion would deadlock the loop.
     ///
-    /// `noPlanQuota` is a stronger statement than absent telemetry: there are no
-    /// windows to reach a threshold, so no threshold is consulted. The outcome
-    /// is the same as it always was, but the loop file now says why.
+    /// The whole reading is the parameter, not a state value plus flags. Taking
+    /// only the fresh state is exactly how the loop came to resume 15 minutes
+    /// into a window it had already spent: a caller held a percentage and had
+    /// no way to be reminded to ask which window it belonged to.
     static func decide(
         forcedRest: Bool,
-        official: OfficialRateLimitState?,
-        noPlanQuota: Bool = false,
+        reading: OfficialRateLimitState.Reading,
         now: Date = .now
     ) -> Decision {
         if forcedRest {
             return Decision(state: .resting, reason: "Paused by you")
         }
 
-        guard let official else {
-            return Decision(
-                state: .active,
-                reason: noPlanQuota
-                    ? "No plan quota (API billing) — working"
-                    : "No quota data — assuming quota is available"
-            )
+        switch reading {
+        case .noQuota:
+            // No windows exist to reach a threshold, so none is consulted.
+            return Decision(state: .active, reason: "No plan quota (API billing) — working")
+        case .missing:
+            return Decision(state: .active, reason: "No quota data — assuming quota is available")
+        case .fresh(let official):
+            return decideOnMeasurement(official, now: now)
+        case .stale(let official):
+            return decideOnLowerBound(official, now: now)
         }
+    }
 
+    /// A current reading, spoken about in the present tense.
+    private static func decideOnMeasurement(
+        _ official: OfficialRateLimitState, now: Date
+    ) -> Decision {
         if official.fiveHourPercentage >= fiveHourPauseThreshold, official.fiveHourResetAt > now {
             return Decision(
                 state: .resting,
@@ -75,10 +92,53 @@ enum LoopFileController {
             )
         }
 
+        // Past its reset instant the percentage describes a window that has
+        // ended, so it is not quoted as though it were the current one.
+        guard official.fiveHourResetAt > now else {
+            return Decision(state: .active, reason: "The 5-hour window has rolled over — working")
+        }
         return Decision(
             state: .active,
             reason: "5-hour quota at \(Int(official.fiveHourPercentage))% — working"
         )
+    }
+
+    /// An old reading, still inside the window it describes.
+    ///
+    /// Usage only rises within a window — the bridge's merge rule depends on the
+    /// same property — so this is not a guess about now, it is a floor under it.
+    /// A reading of 100% twenty minutes ago cannot have become 40%. Discarding
+    /// it and resuming work was the defect; holding it until the window it names
+    /// is over is bounded, self-correcting on the next message, and never rests
+    /// on anything that has to be assumed.
+    private static func decideOnLowerBound(
+        _ official: OfficialRateLimitState, now: Date
+    ) -> Decision {
+        let age = UsageSnapshot.QuotaAge.elapsed(since: official.capturedAt, now: now)
+
+        if official.fiveHourPercentage >= fiveHourPauseThreshold,
+           official.fiveHourResetAt > now,
+           now.timeIntervalSince(official.capturedAt) <= fiveHourHoldLimit {
+            return Decision(
+                state: .resting,
+                reason: "5-hour quota was at \(Int(official.fiveHourPercentage))% \(age) ago — resting until \(time(official.fiveHourResetAt))",
+                reasonStatesResetTime: true
+            )
+        }
+
+        if let weekly = official.sevenDayPercentage,
+           let weeklyReset = official.sevenDayResetAt,
+           weekly >= weeklyPauseThreshold,
+           weeklyReset > now,
+           now.timeIntervalSince(official.capturedAt) <= weeklyHoldLimit {
+            return Decision(
+                state: .resting,
+                reason: "Weekly quota was at \(Int(weekly))% \(age) ago — resting until \(date(weeklyReset))",
+                reasonStatesResetTime: true
+            )
+        }
+
+        return Decision(state: .active, reason: "No current quota data — assuming quota is available")
     }
 
     /// True when the file at `url` was written by Whip.

@@ -43,6 +43,17 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
     /// quota windows at all — the account is billed through the Anthropic API.
     var hasNoPlanQuota: Bool { quotaAge.hasNoPlanQuota }
 
+    /// The staleness warning, or nil when showing it would only alarm.
+    ///
+    /// The warning exists so a displayed percentage cannot be mistaken for a
+    /// current one. While resting there is no percentage on screen, and the loop
+    /// reason already dates the reading being held — "was at 100% 20m ago,
+    /// resting until 19:49". Adding "so this is not current" beside that reads
+    /// as the app doubting its own decision.
+    func stalenessWarning(now: Date = .now) -> String? {
+        loopState == .resting ? nil : quotaAge.caption(now: now)
+    }
+
     /// One wording, shared by the popover, Settings and the widget, so the four
     /// surfaces cannot drift into telling three different stories.
     static let noPlanQuotaHeadline = "No plan quota"
@@ -89,6 +100,11 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         case live
         /// A live session with no quota windows to read — API billing.
         case noQuota
+        /// The reading is current, but the window it describes has finished.
+        /// Claude Code keeps reporting a spent window for a while after the
+        /// rollover, and freshness cannot catch that: the capture really is
+        /// seconds old, it is the subject that is out of date.
+        case rolledOver
         case stale(capturedAt: Date)
         case missing
 
@@ -98,13 +114,24 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         /// quota rows entirely instead of rendering them empty.
         var hasNoPlanQuota: Bool { self == .noQuota }
 
+        /// Waiting on Claude Code rather than on the user. Rendered as a plain
+        /// note, never in the warning colour.
+        var note: String? {
+            switch self {
+            case .noQuota: UsageSnapshot.noPlanQuotaExplanation
+            case .rolledOver:
+                "The 5-hour window has rolled over — waiting for Claude Code's first reading of the new one."
+            case .live, .stale, .missing: nil
+            }
+        }
+
         /// Short caption for the UI, in the app's warning colour. Nil when
         /// there is nothing wrong to report — which includes `.noQuota`: not
         /// having a plan is a fact about the account, not a fault to fix, and
         /// dressing it as one is the defect this case exists to end.
         func caption(now: Date = .now) -> String? {
             switch self {
-            case .live, .noQuota:
+            case .live, .noQuota, .rolledOver:
                 nil
             case .stale(let capturedAt):
                 "Last seen \(Self.elapsed(since: capturedAt, now: now)) ago — Claude Code is not running, so this is not current"

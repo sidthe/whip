@@ -62,20 +62,29 @@ struct UsageEngine: Sendable {
         // Read once. Reading again for the display let the popover show a
         // percentage from a different capture than the one the loop acted on.
         let reading = OfficialRateLimitState.read(now: instant, home: home)
-        let official = reading.fresh
         let decision = LoopFileController.decide(
-            forcedRest: inputs.forcedRest,
-            official: official,
-            noPlanQuota: reading.age.hasNoPlanQuota,
-            now: instant
+            forcedRest: inputs.forcedRest, reading: reading, now: instant
         )
+        let age = reading.age(now: instant)
+
+        // Only a reading that still describes the window we are in may put a
+        // number on screen. A rolled-over one is current and useless; a stale
+        // one may still govern the loop as a lower bound, but a bound is not a
+        // measurement and is never displayed as one.
+        let measured = age == .live ? reading.fresh : nil
+
+        // Whichever reading the decision was made on, current or held. It
+        // carries the reset instant, which is the one figure worth showing
+        // while resting — "resting until 19:29" is actionable where a
+        // percentage from twenty minutes ago is not.
+        let governing = reading.state
 
         var loopFileError: String?
         if inputs.settings.managesLoopFile {
             do {
                 try LoopFileController.write(
                     decision,
-                    resumeAt: official?.fiveHourResetAt,
+                    resumeAt: governing?.fiveHourResetAt,
                     to: LoopFileController.loopFileURL(home: home),
                     templates: templates
                 )
@@ -88,19 +97,23 @@ struct UsageEngine: Sendable {
         // window made the displayed reset jump between two unrelated times.
         // Claude Code keeps reporting the previous window's reset for a while
         // after a rollover, so a reset already in the past is not shown as one.
-        let reset = official?.fiveHourResetAt
+        let reset = governing?.fiveHourResetAt
         var snapshot = UsageSnapshot(resetAt: reset.flatMap { $0 > instant ? $0 : nil })
-        snapshot.quotaAge = reading.age
-        snapshot.provenance = switch reading {
-        case .fresh: .official
+        snapshot.quotaAge = age
+        snapshot.provenance = switch age {
+        case .live: .official
         case .noQuota: .noQuota
-        case .stale, .missing: .localEstimate
+        case .rolledOver, .stale, .missing: .localEstimate
         }
         snapshot.loopEnabled = !inputs.forcedRest
         snapshot.updatedAt = instant
-        snapshot.officialUsagePercentage = official?.fiveHourPercentage
-        snapshot.officialWeeklyUsagePercentage = official?.sevenDayPercentage
-        snapshot.officialWeeklyResetAt = official?.sevenDayResetAt
+        snapshot.officialUsagePercentage = measured?.fiveHourPercentage
+        // The two windows expire independently, so a spent 5-hour window must
+        // not blank a weekly figure that is still describing this week.
+        let weeklyReset = reading.fresh?.sevenDayResetAt
+        let weeklyIsCurrent = weeklyReset.map { $0 > instant } ?? false
+        snapshot.officialWeeklyUsagePercentage = weeklyIsCurrent ? reading.fresh?.sevenDayPercentage : nil
+        snapshot.officialWeeklyResetAt = weeklyIsCurrent ? weeklyReset : nil
         snapshot.loopState = inputs.settings.managesLoopFile ? decision.state : .unmanaged
         snapshot.loopStateReason = inputs.settings.managesLoopFile
             ? decision.reason
