@@ -651,6 +651,15 @@ equal(snapshot.menuBarText(now: now), "38%",
 snapshot.loopState = .active
 snapshot.officialUsagePercentage = nil
 equal(snapshot.menuBarText(now: now), "—", "no live reading shows an em dash, not an invented number")
+// The ring draws the week as a second arc, so the fraction has to obey the same
+// rule as the 5-hour one: derived from the weekly figure or from nothing.
+check(snapshot.weeklyFraction == nil, "no weekly figure means no weekly arc")
+snapshot.officialWeeklyUsagePercentage = 36
+equal(snapshot.weeklyFraction, 0.36, "the weekly fraction is the weekly percentage")
+snapshot.officialWeeklyUsagePercentage = 140
+equal(snapshot.weeklyFraction, 1, "and is clamped, so a ring cannot overdraw itself")
+snapshot.officialWeeklyUsagePercentage = nil
+
 snapshot.quotaAge = .noQuota
 equal(snapshot.menuBarText(now: now), "",
       "no plan quota shows the mark alone — an em dash would read as a failed reading")
@@ -825,7 +834,7 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 159
+let expectedChecks = 162
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

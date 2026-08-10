@@ -94,6 +94,7 @@ struct UsagePopoverView: View {
     private var header: some View {
         HStack(spacing: 12) {
             UsageRing(used: store.snapshot.quotaFraction,
+                      weekly: store.snapshot.weeklyFraction,
                       state: store.snapshot.loopState,
                       unlimited: store.snapshot.hasNoPlanQuota)
             VStack(alignment: .leading, spacing: 2) {
@@ -175,16 +176,27 @@ struct UsagePopoverView: View {
     }
 }
 
-/// Ring tinted by state, per the brand: green running, red reined in.
+/// Two concentric rings: the 5-hour window outside, the week inside.
+///
+/// Radius carries the timescale — the bigger ring is the shorter window — and
+/// the rows beneath carry the labels. Colour keeps meaning what it already
+/// means: how close *that* window is to resting the loop. The centre stays the
+/// 5-hour figure, because that is the one the menu bar echoes and the one that
+/// governs minute to minute.
 private struct UsageRing: View {
     /// Fraction of the window used. Nil when there is no live reading — the
     /// ring shows an em dash rather than a number derived from something else.
     let used: Double?
+    /// Fraction of the week used, when Claude Code reported one.
+    var weekly: Double?
     let state: LoopState
     /// No plan quota at all. The ring is complete rather than empty — nothing
     /// is being consumed towards a limit, which is not the same as a reading
     /// that failed to arrive.
     var unlimited = false
+
+    private static let outerDiameter: CGFloat = 60
+    private static let innerDiameter: CGFloat = 44
 
     private var tint: Color {
         switch state {
@@ -195,12 +207,23 @@ private struct UsageRing: View {
         }
     }
 
+    /// Deliberately not `loopState`. A loop resting because the 5-hour window is
+    /// spent must not paint the week red while the week is barely touched.
+    private var weeklyTint: Color {
+        (weekly ?? 0) >= LoopFileController.weeklyPauseThreshold / 100
+            ? Brand.paused
+            : Brand.primary
+    }
+
     var body: some View {
         ZStack {
-            Circle().stroke(.quaternary, lineWidth: 7)
-            Circle().trim(from: 0, to: unlimited ? 1 : (used ?? 0))
-                .stroke(tint, style: .init(lineWidth: 7, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            ring(diameter: Self.outerDiameter, width: 7,
+                 fraction: unlimited ? 1 : (used ?? 0), tint: tint)
+
+            if let weekly, !unlimited {
+                ring(diameter: Self.innerDiameter, width: 5, fraction: weekly, tint: weeklyTint)
+            }
+
             if unlimited {
                 Image(systemName: "infinity").font(.caption.bold())
             } else {
@@ -208,14 +231,27 @@ private struct UsageRing: View {
                     .font(.caption.bold()).monospacedDigit()
             }
         }
-        .frame(width: 54, height: 54)
+        .frame(width: Self.outerDiameter, height: Self.outerDiameter)
+        .accessibilityElement()
         .accessibilityLabel(accessibility)
+    }
+
+    private func ring(diameter: CGFloat, width: CGFloat, fraction: Double, tint: Color) -> some View {
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: width)
+            Circle().trim(from: 0, to: fraction)
+                .stroke(tint, style: .init(lineWidth: width, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: diameter, height: diameter)
     }
 
     private var accessibility: String {
         if unlimited { return "no plan quota" }
-        return used.map { "\(Int(($0 * 100).rounded())) percent of quota used" }
-            ?? "quota reading unavailable"
+        let fiveHour = used.map { "\(Int(($0 * 100).rounded())) percent of the 5-hour window used" }
+            ?? "5-hour quota reading unavailable"
+        guard let weekly else { return fiveHour }
+        return "\(fiveHour), \(Int((weekly * 100).rounded())) percent of the weekly window used"
     }
 }
 

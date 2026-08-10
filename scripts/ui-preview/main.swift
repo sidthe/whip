@@ -79,8 +79,32 @@ MainActor.assumeIsolated {
            size: CGSize(width: 340, height: 430),
            to: output.appendingPathComponent("popover-working.png"))
     render(SettingsView().environmentObject(working),
-           size: CGSize(width: 520, height: 600),
+           size: CGSize(width: 520, height: 640),
            to: output.appendingPathComponent("settings.png"))
+
+    // The case the rows read past: plenty of the 5-hour window left, and the
+    // week nearly gone. The ring has to be the thing that says so.
+    let weeklyNearlyGone = store {
+        $0.officialUsagePercentage = 21
+        $0.officialWeeklyUsagePercentage = 96
+        $0.officialWeeklyResetAt = Date().addingTimeInterval(180_000)
+        $0.loopState = .active
+        $0.loopStateReason = "5-hour quota at 21% — working"
+        $0.quotaAge = .live
+    }
+    render(UsagePopoverView().environmentObject(weeklyNearlyGone),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-weekly-nearly-gone.png"))
+
+    let noWeekly = store {
+        $0.officialUsagePercentage = 62
+        $0.loopState = .active
+        $0.loopStateReason = "5-hour quota at 62% — working"
+        $0.quotaAge = .live
+    }
+    render(UsagePopoverView().environmentObject(noWeekly),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-no-weekly.png"))
 
     let resting = store {
         $0.officialUsagePercentage = 100
