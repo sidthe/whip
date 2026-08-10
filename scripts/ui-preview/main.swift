@@ -122,6 +122,36 @@ MainActor.assumeIsolated {
            size: CGSize(width: 90, height: 30),
            to: output.appendingPathComponent("menubar-no-quota.png"))
 
+    // A current reading of a window that has already finished. Claude Code
+    // keeps reporting one for up to an hour after the rollover.
+    let rolledOver = store {
+        $0.resetAt = nil
+        $0.loopState = .active
+        $0.loopStateReason = "The 5-hour window has rolled over — working"
+        $0.quotaAge = .rolledOver
+    }
+    render(UsagePopoverView().environmentObject(rolledOver),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-rolled-over.png"))
+    render(SettingsView().environmentObject(rolledOver),
+           size: CGSize(width: 520, height: 600),
+           to: output.appendingPathComponent("settings-rolled-over.png"))
+
+    // Resting on a reading that is old but still inside the window it named.
+    let holding = store {
+        $0.resetAt = Date().addingTimeInterval(40 * 60)
+        $0.loopState = .resting
+        $0.loopStateReason = "5-hour quota was at 100% 20m ago — resting until "
+            + Date().addingTimeInterval(40 * 60).formatted(date: .omitted, time: .shortened)
+        $0.quotaAge = .stale(capturedAt: Date().addingTimeInterval(-20 * 60))
+    }
+    render(UsagePopoverView().environmentObject(holding),
+           size: CGSize(width: 340, height: 430),
+           to: output.appendingPathComponent("popover-holding.png"))
+    render(SettingsView().environmentObject(holding),
+           size: CGSize(width: 520, height: 600),
+           to: output.appendingPathComponent("settings-holding.png"))
+
     // The widget is the surface glanced at without opening anything, so its
     // wrong states are the ones nobody notices. Both are rendered here.
     render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: working.snapshot))
@@ -132,4 +162,8 @@ MainActor.assumeIsolated {
             .background(Color(nsColor: .windowBackgroundColor)),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-no-quota.png"))
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: rolledOver.snapshot))
+            .background(Color(nsColor: .windowBackgroundColor)),
+           size: CGSize(width: 170, height: 170),
+           to: output.appendingPathComponent("widget-rolled-over.png"))
 }
