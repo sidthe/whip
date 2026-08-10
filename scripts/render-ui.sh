@@ -22,6 +22,13 @@ for file in "$repo_root"/Sources/Whip/*.swift; do
   [[ $(basename "$file") == "WhipApp.swift" ]] || sources+=("$file")
 done
 
+# The widget's view is worth rendering too — it is the surface most often
+# glanced at and least often run, and the one whose wrong states nobody sees.
+# Its file declares the WidgetBundle entry point, so @main is stripped from the
+# copy compiled here; nothing else about the view changes.
+sed 's/^@main$//' "$repo_root/Sources/WhipWidget/WhipWidget.swift" >"$work/WhipWidget.swift"
+sources+=("$work/WhipWidget.swift")
+
 swiftc -sdk "$sdk" -target arm64-apple-macos13.0 \
   "${sources[@]}" "$repo_root/scripts/ui-preview/main.swift" \
   -o "$work/render-ui"

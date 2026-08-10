@@ -13,16 +13,23 @@ struct UsageMenuBarLabel: View {
         HStack(spacing: 4) {
             WhipMark(state: snapshot.loopState)
                 .frame(width: 18, height: 18)
-            Text(snapshot.menuBarText())
-                .monospacedDigit()
+            // Empty for a session with no plan quota, where the mark alone is
+            // the whole story. An empty Text would still take the spacing.
+            if !snapshot.menuBarText().isEmpty {
+                Text(snapshot.menuBarText())
+                    .monospacedDigit()
+            }
         }
         .accessibilityLabel(accessibility)
     }
 
     private var accessibility: String {
         let loop = "Whip, loop \(snapshot.loopState.displayName.lowercased())"
-        if snapshot.loopState == .resting {
+        if snapshot.loopState == .resting, !snapshot.menuBarText().isEmpty {
             return "\(loop), resuming at \(snapshot.menuBarText())"
+        }
+        if snapshot.hasNoPlanQuota {
+            return "\(loop), no plan quota"
         }
         guard let fraction = snapshot.quotaFraction else {
             return "\(loop), quota unknown"
@@ -48,6 +55,12 @@ struct UsagePopoverView: View {
             if let caption = store.snapshot.quotaAge.caption() {
                 Label(caption, systemImage: "clock.badge.exclamationmark")
                     .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if store.snapshot.hasNoPlanQuota {
+                // Deliberately secondary, not Brand.paused. Nothing here is
+                // broken and there is nothing for the user to do.
+                Label(UsageSnapshot.noPlanQuotaExplanation, systemImage: "infinity")
+                    .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -80,7 +93,9 @@ struct UsagePopoverView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            UsageRing(used: store.snapshot.quotaFraction, state: store.snapshot.loopState)
+            UsageRing(used: store.snapshot.quotaFraction,
+                      state: store.snapshot.loopState,
+                      unlimited: store.snapshot.hasNoPlanQuota)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Whip").font(.headline)
                 Text(store.snapshot.loopState.displayName)
@@ -103,9 +118,13 @@ struct UsagePopoverView: View {
             MetricRow("Tokens this window", store.snapshot.tokens.formatted(), "text.word.spacing")
             MetricRow("Messages", store.snapshot.messages.formatted(), "bubble.left.and.bubble.right")
             MetricRow("Estimated cost", store.snapshot.estimatedCostUSD.formatted(.currency(code: "USD")), "dollarsign.circle")
-            MetricRow("Resets",
-                      store.snapshot.resetAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "—",
-                      "timer")
+            // Hidden rather than dashed when there is no window to reset: an
+            // em dash invites the user to wait for a figure that never comes.
+            if !store.snapshot.hasNoPlanQuota {
+                MetricRow("Resets",
+                          store.snapshot.resetAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "—",
+                          "timer")
+            }
         }
     }
 
@@ -163,11 +182,15 @@ private struct UsageRing: View {
     /// ring shows an em dash rather than a number derived from something else.
     let used: Double?
     let state: LoopState
+    /// No plan quota at all. The ring is complete rather than empty — nothing
+    /// is being consumed towards a limit, which is not the same as a reading
+    /// that failed to arrive.
+    var unlimited = false
 
     private var tint: Color {
         switch state {
         // Running low turns the ring amber-blue before it ever rests.
-        case .active: (used ?? 0) >= 0.85 ? Brand.primary : Brand.running
+        case .active: (used ?? 0) >= 0.85 && !unlimited ? Brand.primary : Brand.running
         case .resting: Brand.paused
         case .unmanaged: Brand.grey
         }
@@ -176,15 +199,24 @@ private struct UsageRing: View {
     var body: some View {
         ZStack {
             Circle().stroke(.quaternary, lineWidth: 7)
-            Circle().trim(from: 0, to: used ?? 0)
+            Circle().trim(from: 0, to: unlimited ? 1 : (used ?? 0))
                 .stroke(tint, style: .init(lineWidth: 7, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text(used.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
-                .font(.caption.bold()).monospacedDigit()
+            if unlimited {
+                Image(systemName: "infinity").font(.caption.bold())
+            } else {
+                Text(used.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
+                    .font(.caption.bold()).monospacedDigit()
+            }
         }
         .frame(width: 54, height: 54)
-        .accessibilityLabel(used.map { "\(Int(($0 * 100).rounded())) percent of quota used" }
-            ?? "quota reading unavailable")
+        .accessibilityLabel(accessibility)
+    }
+
+    private var accessibility: String {
+        if unlimited { return "no plan quota" }
+        return used.map { "\(Int(($0 * 100).rounded())) percent of quota used" }
+            ?? "quota reading unavailable"
     }
 }
 

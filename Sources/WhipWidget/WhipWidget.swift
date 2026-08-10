@@ -54,7 +54,7 @@ struct WhipWidgetView: View {
                 .foregroundStyle(snapshot.loopState == .resting ? .orange : .green)
                 .font(.headline)
 
-                Text(snapshot.quotaFraction.map { "\(Int(($0 * 100).rounded()))% used" } ?? "quota unknown")
+                Text(quota(snapshot))
                     .font(.title3).monospacedDigit()
 
                 // The one surface glanced at without opening anything must not
@@ -76,9 +76,20 @@ struct WhipWidgetView: View {
         .padding()
     }
 
+    private func quota(_ snapshot: UsageSnapshot) -> String {
+        if let fraction = snapshot.quotaFraction { return "\(Int((fraction * 100).rounded()))% used" }
+        return snapshot.hasNoPlanQuota ? UsageSnapshot.noPlanQuotaHeadline : "quota unknown"
+    }
+
     private func staleness(_ snapshot: UsageSnapshot) -> String? {
         let age = Date.now.timeIntervalSince(snapshot.updatedAt)
-        guard age > 900 else { return snapshot.quotaAge.isLive ? nil : "quota reading is not current" }
+        // A no-quota session has nothing that could go stale, so it drops
+        // through to the burn rate — the only live figure it has.
+        guard age > 900 else {
+            return snapshot.quotaAge.isLive || snapshot.hasNoPlanQuota
+                ? nil
+                : "quota reading is not current"
+        }
         return "last updated \(UsageSnapshot.QuotaAge.elapsed(since: snapshot.updatedAt, now: .now)) ago"
     }
 }
