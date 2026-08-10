@@ -59,7 +59,9 @@ current milestone, then open issues.
 <img src="docs/assets/whip-mark-paused.svg" width="34" align="left" hspace="12">
 
 **Filled ring — reined in.** The quota is spent, or you flipped the switch. The
-file tells Claude to stop the tick immediately and call no tools.
+file tells Claude to stop the tick immediately and call no tools. The rest lasts
+until the window actually refills — not until Whip stops hearing from Claude,
+which is the one thing resting guarantees.
 
 <br clear="left">
 
@@ -161,7 +163,7 @@ you choose which one is being worked on simply by starting the loop there.
 | Control | What it does |
 |---|---|
 | **Autonomous Loop** switch | Off forces the resting state whatever the quota says. On returns control to the quota. |
-| **5-hour / weekly quota** | The real figures from Claude Code, with the age of the reading when it is not live. |
+| **5-hour / weekly quota** | The real figures from Claude Code, shown only while they describe a window that is still running. A finished window's figure is withheld, not dressed up with a caption. |
 | **Loop** row | Which state the file is in right now, and why. |
 | **Refresh** | Re-read immediately instead of waiting out the interval. |
 

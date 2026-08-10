@@ -29,6 +29,27 @@ echo '{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":9999999999}}
 
 That last command should print `5h: 42%` and write `~/.claude/whip-rate-limits.json`.
 
+## Whip says the window "has rolled over" and shows no percentage
+
+Claude Code keeps reporting the previous 5-hour window for a while after a new
+one starts — observed at 75 minutes. The capture is seconds old, so freshness
+cannot catch it; the giveaway is that the reset instant it arrives with has
+already passed. Rather than print that percentage as if it described now, Whip
+withholds it and says what it is waiting for. The loop keeps working throughout.
+
+It clears itself on the first reading of the new window. Nothing to do.
+
+## Whip is resting and the percentage is gone
+
+Also intended. Whip rested because the window was spent, Claude stopped, and
+with no session running nothing refreshes the reading. The percentage is
+withheld once it is more than 15 minutes old — but the *rest* continues, because
+usage cannot have fallen inside a window that is still running. The popover says
+what it is holding: "5-hour quota was at 100% 20m ago — resting until 19:49".
+
+Work resumes by itself at that time. To override sooner, turn off **Manage the
+loop file** in Settings, or give the repository its own `.claude/loop.md`.
+
 ## Whip says "No plan quota" and never shows a percentage
 
 Also working as intended. Claude Code publishes 5-hour and weekly windows only
