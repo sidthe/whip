@@ -31,7 +31,7 @@ struct SettingsView: View {
                     Button("Reveal in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([LoopFileController.fileURL])
                     }
-                    if let message = store.harnessMessage {
+                    if let message = store.loopFileMessage {
                         Text(message).font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     }

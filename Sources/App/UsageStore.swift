@@ -11,7 +11,7 @@ final class UsageStore: ObservableObject {
     /// file is a different problem from failing to read transcripts, and
     /// collapsing them hid the more important one.
     @Published var loopFileError: String?
-    @Published var harnessMessage: String?
+    @Published var loopFileMessage: String?
 
     private var refreshTask: Task<Void, Never>?
 
@@ -102,12 +102,12 @@ final class UsageStore: ObservableObject {
             let decision = LoopFileController.decide(forcedRest: forcedRest, official: official)
             do {
                 let changed = try LoopFileController.write(decision, resumeAt: official?.fiveHourResetAt)
-                harnessMessage = changed
+                loopFileMessage = changed
                     ? "Wrote \(LoopFileController.fileURL.path)"
                     : "Already up to date."
                 await refresh()
             } catch {
-                harnessMessage = error.localizedDescription
+                loopFileMessage = error.localizedDescription
             }
         }
     }

@@ -71,8 +71,13 @@ enum LoopFileController {
     /// `destination` defaults to the managed path and is a parameter so the
     /// behaviour can be exercised without writing to a real home directory.
     @discardableResult
-    static func write(_ decision: Decision, resumeAt: Date?, to destination: URL = fileURL) throws -> Bool {
-        let body = try template(for: decision.state)
+    static func write(
+        _ decision: Decision,
+        resumeAt: Date?,
+        to destination: URL = fileURL,
+        templates: TemplateSource = .appBundle
+    ) throws -> Bool {
+        let body = try template(for: decision.state, from: templates)
         let contents = header(decision, resumeAt: resumeAt) + body
 
         let existing = try? String(contentsOf: destination, encoding: .utf8)
@@ -102,7 +107,10 @@ enum LoopFileController {
             "",
             "> **\(decision.reason).**"
         ]
-        if decision.state == .resting, let resumeAt {
+        // Only when the reason has not already named it — a quota-driven pause
+        // says "resting until 09:03" and repeating that reads as a stutter,
+        // whereas "Paused by you" genuinely needs the time adding.
+        if decision.state == .resting, !decision.reasonStatesResetTime, let resumeAt {
             lines.append("> Quota returns at \(Self.date(resumeAt)).")
         }
         lines.append("")
@@ -110,9 +118,26 @@ enum LoopFileController {
         return lines.joined(separator: "\n")
     }
 
-    private static func template(for state: LoopState) throws -> String {
+    /// Where the two state templates are read from. The app uses its bundle;
+    /// tests point at the `templates/` directory in the source tree, so what is
+    /// tested is the file that actually ships.
+    enum TemplateSource {
+        case appBundle
+        case directory(URL)
+
+        func url(named name: String) -> URL? {
+            switch self {
+            case .appBundle:
+                Bundle.main.url(forResource: name, withExtension: "md")
+            case .directory(let directory):
+                directory.appendingPathComponent("\(name).md")
+            }
+        }
+    }
+
+    private static func template(for state: LoopState, from source: TemplateSource) throws -> String {
         let name = state == .resting ? "loop-resting" : "loop-active"
-        guard let url = Bundle.main.url(forResource: name, withExtension: "md"),
+        guard let url = source.url(named: name),
               let contents = try? String(contentsOf: url, encoding: .utf8)
         else { throw Failure.missingTemplate("\(name).md") }
         return contents

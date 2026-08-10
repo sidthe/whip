@@ -44,8 +44,6 @@ struct MonitorSettings: Codable, Equatable {
             .flatMap { $0 } ?? fallback.resetHour
         pricing = (try? container.decodeIfPresent([String: ModelPrice].self, forKey: .pricing))
             .flatMap { $0 } ?? fallback.pricing
-        // Earlier versions stored projectPath / projectPaths for the per-project
-        // harness. Both are obsolete and are ignored rather than migrated.
         managesLoopFile = (try? container.decodeIfPresent(Bool.self, forKey: .managesLoopFile))
             .flatMap { $0 } ?? true
     }

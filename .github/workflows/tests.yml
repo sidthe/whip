@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift version
+        run: swift --version
+
+      # WhipCore is Foundation-only and its tests are a plain executable, so
+      # this needs no Xcode project and no XCTest bundle.
+      - name: Run WhipCore tests
+        run: swift run WhipCoreTests
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      # The app target pulls in SwiftUI, AppKit and WidgetKit, so building it
+      # is what proves the UI layer and the bundled templates are wired up.
+      - name: Build the app
+        run: |
+          xcodebuild build \
+            -project Whip.xcodeproj \
+            -scheme Whip \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | xcpretty || xcodebuild build \
+            -project Whip.xcodeproj \
+            -scheme Whip \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=""

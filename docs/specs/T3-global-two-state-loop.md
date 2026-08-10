@@ -1,9 +1,7 @@
 # T3 — One global loop file, two states
 
-Tier: **T3**. Removes a subsystem, changes the persisted settings shape again,
-and changes the snapshot the widget decodes. Supersedes
-[T3-multi-project-automation](T3-multi-project-automation.md), which is kept for
-the record of what was tried.
+Tier: **T3**. Defines how Whip drives Claude Code's loop file: the settings it
+persists, the snapshot the widget decodes, and the two states it writes.
 
 ## Problem
 

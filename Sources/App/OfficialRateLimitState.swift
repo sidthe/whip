@@ -18,16 +18,7 @@ struct OfficialRateLimitState {
     /// older than this means nothing is running and the numbers are history.
     static let maximumAge: TimeInterval = 900
 
-    /// Both filenames are read and the **freshest** wins.
-    ///
-    /// Preferring by name order instead would let a single stale
-    /// `whip-rate-limits.json` shadow a legacy file that the installed
-    /// statusline is still actively updating — the app would then report a
-    /// frozen number indefinitely.
-    private static let stateFilenames = [
-        "whip-rate-limits.json",
-        "claude-loop-monitor-rate-limits.json",
-    ]
+    static let stateFilename = "whip-rate-limits.json"
 
     enum Reading {
         case fresh(OfficialRateLimitState)
@@ -48,15 +39,11 @@ struct OfficialRateLimitState {
         maximumAge: TimeInterval = maximumAge,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Reading {
-        let newest = stateFilenames
-            .map { home.appendingPathComponent(".claude/\($0)") }
-            .compactMap(parse)
-            .max { $0.capturedAt < $1.capturedAt }
-
-        guard let newest else { return .missing }
-        return now.timeIntervalSince(newest.capturedAt) <= maximumAge
-            ? .fresh(newest)
-            : .stale(newest)
+        let url = home.appendingPathComponent(".claude/\(stateFilename)")
+        guard let state = parse(url) else { return .missing }
+        return now.timeIntervalSince(state.capturedAt) <= maximumAge
+            ? .fresh(state)
+            : .stale(state)
     }
 
     /// Only a live measurement. Stale data is deliberately indistinguishable

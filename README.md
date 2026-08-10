@@ -71,10 +71,32 @@ Writes are atomic and skipped when nothing changed, so a 15-second refresh does 
 
 The statusline bridge only runs while a Claude session is alive. Between sessions the file freezes, and its numbers stop being a measurement.
 
-Whip therefore treats anything older than 15 minutes as **unknown, not current**: the percentage is not displayed as live, and the app falls back to its local transcript estimate with a caption saying how old the reading is. When both filenames are present the **freshest** wins, so a stale file cannot shadow one that an older installed statusline is still updating.
+Whip therefore treats anything older than 15 minutes as **unknown, not current**: the percentage is not displayed as live, and the app falls back to its local transcript estimate with a caption saying how old the reading is — "Last seen 7h ago — Claude Code is not running, so this is not current". A capture with no timestamp at all is treated as ancient rather than current.
 
 Unknown quota counts as *available*. Refusing to work whenever the data is stale would deadlock the loop, because nothing running is exactly what makes the data stale.
+
+## Tests
+
+```bash
+swift run WhipCoreTests
+```
+
+`WhipCore` is the Foundation-only decision layer — loop-state selection, telemetry reading, settings decoding — packaged so the suite runs with the Swift toolchain alone, without Xcode or an XCTest bundle. It reads the real `templates/*.md`, so the tests fail if the shipped instructions drift from what they promise.
+
+CI runs that suite and a full `xcodebuild` of the app on every push, alongside the secret and PII scan.
+
+## Privacy
+
+Whip makes no network requests of any kind. Transcripts are read from disk to compute a local estimate and are never copied, summarised or transmitted. The statusline bridge writes rate-limit metadata only — never prompts or transcript content. All state stays in `~/.claude` and the app's own container.
 
 ## Widget
 
 Whip writes `usage-snapshot.json` to its App Group container after each successful refresh. When running locally from Xcode before you register the App Group with your developer team, it falls back to `~/Library/Application Support/Whip/usage-snapshot.json`. The WidgetKit extension only reads that small file, so it never scans user transcript data itself.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). What Whip is for, and what it deliberately is not, is in [SUCCESS.md](SUCCESS.md).
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).

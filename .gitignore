@@ -10,7 +10,9 @@ xcuserdata/
 # Build output
 build/
 DerivedData/
+.build/
 .swiftpm/
+Package.resolved
 *.o
 *.dSYM/
 
