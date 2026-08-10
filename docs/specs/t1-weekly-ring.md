@@ -15,20 +15,25 @@ about to stop the loop for days is a line of text underneath.
 
 ## Concept
 
-Two concentric rings, activity-ring style: the outer one the 5-hour window, the
-inner one the week. The centre keeps the 5-hour percentage, because that is the
-figure that governs minute to minute and the one the menu bar echoes.
+**Revised after the first build shipped.** It went out as two concentric rings,
+and seeing it in place settled the question the spec had guessed at: there is
+room in a 340pt popover for two dials side by side at full size, and side by
+side is better. Each dial then carries its own figure in its own middle. Nested,
+only the outer one could — the inner arc had to be read against a number that
+was not its own, which is exactly the confusion the feature exists to remove.
 
-Radius carries the timescale — bigger ring, shorter window — and the existing
-rows carry the labels. Colour keeps meaning what it already means: how close
-*that* window is to resting the loop. So the weekly ring is calm until 95%,
-where it turns to the resting colour, exactly as the outer one does at 85%.
+So: two rings, side by side, each with its percentage in the centre and its
+window named underneath. The caption is what makes the pair legible now that
+radius no longer encodes the timescale. Colour keeps meaning what it always
+meant: how close *that* window is to resting the loop. The weekly ring is calm
+until 95%, where it turns to the resting colour, as the 5-hour one does at 85%.
+
+The two quota rows go with the change. Each ring now prints its own figure, and
+"62% used" two centimetres under a ring reading 62% is the same number twice.
 
 ### Approaches rejected
 
-- **A second, separate ring beside the first.** Doubles the header's width in a
-  340pt popover and reads as two unrelated dials rather than one budget seen at
-  two timescales.
+- **Two concentric rings** — what shipped first, and superseded above.
 - **One ring, two arcs on the same circle** (split around the circumference).
   Ambiguous: a partial arc already means "this fraction used", so two of them on
   one circle invites reading them as one total.
@@ -39,48 +44,54 @@ where it turns to the resting colour, exactly as the outer one does at 85%.
 
 ## Spec
 
-`UsageRing` gains a second, optional fraction:
+`UsageRing` becomes one dial, used twice:
 
 ```swift
-UsageRing(used: Double?, weekly: Double?, state: LoopState, unlimited: Bool = false)
+UsageRing(fraction: Double?, caption: String, tint: Color,
+          unlimited: Bool = false, accessibilityWindow: String)
 ```
 
-- **Outer ring** — 5-hour. Geometry and tint exactly as today, at 60pt with a
-  7pt stroke (was 54/7).
-- **Inner ring** — weekly, at 44pt with a 5pt stroke, drawn only when a weekly
-  fraction is present. Track in `.quaternary` like the outer one.
-- **Inner tint** — `Brand.primary` below the weekly threshold, `Brand.paused` at
-  or above it. It does not follow `loopState`: a loop resting on the 5-hour
-  window must not paint the weekly ring red when the week is barely touched.
-- **Centre** — unchanged: the 5-hour percentage, an em dash when there is none,
+- **Geometry** — 54pt across with a 6pt stroke, track in `.quaternary`, the
+  figure in the centre, the caption ("5-hour", "Week") beneath in `.caption2`
+  secondary.
+- **Centre** — the window's own percentage, an em dash when there is no reading,
   the infinity glyph when there is no plan quota.
-- **No plan quota** — no weekly ring; that state has no windows at all.
-- **Accessibility** — one label covering both: "62 percent of the 5-hour window
-  used, 36 percent of the weekly window used", omitting the second clause when
-  there is no weekly figure.
-
-Nothing else moves. The weekly row stays, because the ring shows a proportion
-and the row carries the reset date.
+- **5-hour tint** — the loop's colour, as before: green working, blue at or
+  above 85% and still working, red resting, grey unmanaged.
+- **Weekly tint** — `Brand.primary` below 95%, `Brand.paused` at or above it. It
+  does not follow `loopState`: a loop resting on the 5-hour window must not
+  paint the week red when the week is barely touched.
+- **Weekly dial** — drawn only when a weekly fraction is present.
+- **No plan quota** — one dial, complete and green with the infinity glyph, and
+  **no caption**: naming a 5-hour window under a ring that means "no limit"
+  contradicts it.
+- **Accessibility** — one label per dial, naming its own window: "62 percent of
+  the 5-hour window used".
+- **The 5-hour and weekly rows are removed** from the popover, now that each
+  figure is printed inside its own dial. The reset row stays; it is the only
+  place the popover states a time.
 
 ## Acceptance criteria
 
-1. With both figures present, two rings are drawn, the outer one longer for a
-   higher 5-hour figure and the inner one for a higher weekly figure.
-2. With no weekly figure, exactly one ring is drawn and the header is the same
-   size as with two.
-3. A weekly figure at or above 95% draws the inner ring in the resting colour
+1. With both figures present, two dials are drawn side by side, each showing its
+   own percentage in its own centre.
+2. With no weekly figure, exactly one dial is drawn.
+3. A weekly figure at or above 95% draws the weekly dial in the resting colour
    while the loop is still working on a comfortable 5-hour window.
-4. A loop resting on the 5-hour window does not tint the weekly ring red.
-5. In the no-plan-quota state the ring is unchanged from today: complete, green,
-   infinity glyph, no inner ring.
-6. The accessibility label names both figures.
+4. A loop resting on the 5-hour window does not tint the weekly dial red.
+5. In the no-plan-quota state there is one dial, complete and green with the
+   infinity glyph and no caption.
+6. Each dial's accessibility label names the window it describes.
 7. Verified by screenshot in at least: both windows healthy, weekly nearly gone,
    5-hour spent, and no plan quota.
 
 ## Risks / open questions
 
-- **Two rings in 60pt is close to the limit of what reads at a glance.** If the
-  inner ring is hard to distinguish at small sizes, the fallback is dropping the
-  centre figure rather than shrinking the rings further.
-- **The widget keeps one ring** — it has no ring at all today, and giving the
-  glance surface a second figure it cannot label is a separate question.
+- **The header is now the popover's widest fixed element.** Two 54pt dials, the
+  gaps and the title come to roughly 210pt of 308pt usable. A third window, if
+  Claude Code ever reports one, does not fit this layout.
+- **The percentages left the rows.** Anyone who read them there has to read the
+  dials instead. The figures are identical and one glance closer; the loss is
+  that they no longer sit in a scannable column with the token and cost figures.
+- **The widget keeps no ring at all** — giving the glance surface a second
+  figure it has no room to label is a separate question.

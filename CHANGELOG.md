@@ -6,11 +6,13 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- The popover's ring now shows the week as well: the outer ring is the 5-hour
-  window, the inner one the week, each tinted by how close it is to resting the
-  loop. A comfortable 5-hour figure beside a week that is nearly gone is now
-  visible at a glance instead of being a row people read past
-  ([#16](https://github.com/sidthe/whip/issues/16)).
+- The popover shows the week as well as the 5-hour window: two dials side by
+  side, each with its own percentage in the middle and its own colour for how
+  close it is to resting the loop. A comfortable 5-hour figure beside a week
+  that is nearly gone now reads at a glance instead of being a row people read
+  past. The two quota rows are gone with it — each figure is printed inside its
+  own dial ([#16](https://github.com/sidthe/whip/issues/16),
+  [#17](https://github.com/sidthe/whip/issues/17)).
 
 ### Fixed
 - Settings opens in front. Whip is an accessory app, so opening Settings did not

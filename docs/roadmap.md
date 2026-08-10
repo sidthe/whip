@@ -206,11 +206,17 @@ already captured, already rested the loop at its own threshold, and already had
 a row. The case that mattered was the one the rows are read past: a comfortable
 5-hour figure beside a week nearly gone, with the ring saying "plenty".
 
-Two concentric rings now, activity-ring style — radius carries the timescale,
-the rows carry the labels. The weekly ring deliberately does not follow
-`loopState`: a loop resting because the 5-hour window is spent must not paint
-the week red while the week is barely touched, so its tint is its own distance
-from its own threshold.
+It shipped as two concentric rings and was revised within the hour, on sight, to
+two dials side by side. The popover had the room, and side by side lets each
+dial print its own figure in its own middle; nested, only the outer one could,
+so the inner arc had to be read against a number that was not its own — the very
+confusion the feature exists to remove. The two quota rows went with the change,
+since each figure is now inside its dial. Either way the weekly tint
+deliberately does not follow `loopState`: a loop resting because the 5-hour
+window is spent must not paint the week red while the week is barely touched.
+
+The lesson is the cheap one: the first version was specified from a description
+and the second from a screenshot, and only the screenshot settled it.
 
 Two Settings defects went with it. The window opened behind whatever was in
 front, because an accessory app is not activated by opening a window; it now
