@@ -107,11 +107,11 @@ struct SettingsView: View {
 
     private var quotaSection: some View {
         Section {
-            if let remaining = store.snapshot.quotaRemainingFraction {
+            if let used = store.snapshot.quotaFraction {
                 LabeledContent("5-hour") {
                     Text(store.snapshot.resetAt.map {
-                        "\(Int((remaining * 100).rounded()))% left · resets \($0.formatted(date: .omitted, time: .shortened))"
-                    } ?? "\(Int((remaining * 100).rounded()))% left")
+                        "\(Int((used * 100).rounded()))% used · resets \($0.formatted(date: .omitted, time: .shortened))"
+                    } ?? "\(Int((used * 100).rounded()))% used")
                     .monospacedDigit()
                 }
                 if let weekly = store.snapshot.officialWeeklyUsagePercentage {
@@ -136,9 +136,9 @@ struct SettingsView: View {
     }
 
     private func weeklyValue(_ used: Double) -> String {
-        let left = Int((100 - used).rounded())
-        guard let reset = store.snapshot.officialWeeklyResetAt else { return "\(left)% left" }
-        return "\(left)% left · resets \(reset.formatted(date: .abbreviated, time: .shortened))"
+        let figure = Int(used.rounded())
+        guard let reset = store.snapshot.officialWeeklyResetAt else { return "\(figure)% used" }
+        return "\(figure)% used · resets \(reset.formatted(date: .abbreviated, time: .shortened))"
     }
 
     // MARK: - Estimate

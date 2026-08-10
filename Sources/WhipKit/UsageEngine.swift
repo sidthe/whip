@@ -83,7 +83,10 @@ struct UsageEngine: Sendable {
 
         // Only the real reset instant. Falling back to a locally computed
         // window made the displayed reset jump between two unrelated times.
-        var snapshot = UsageSnapshot(resetAt: official?.fiveHourResetAt)
+        // Claude Code keeps reporting the previous window's reset for a while
+        // after a rollover, so a reset already in the past is not shown as one.
+        let reset = official?.fiveHourResetAt
+        var snapshot = UsageSnapshot(resetAt: reset.flatMap { $0 > instant ? $0 : nil })
         snapshot.provenance = official == nil ? .localEstimate : .official
         snapshot.loopEnabled = !inputs.forcedRest
         snapshot.updatedAt = instant

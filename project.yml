@@ -17,15 +17,15 @@ settings:
     # Value types cross the @MainActor/actor boundary; keep them Sendable.
     SWIFT_STRICT_CONCURRENCY: targeted
 
-    # The App Group is opt-in and empty by default.
+    # The widget extension is sandboxed, so a shared App Group container is the
+    # only way it can read what the app writes. Without one the widget can only
+    # ever show a placeholder.
     #
-    # A widget extension is sandboxed, so it can only read what the app writes
-    # if both share a group container. But touching ~/Library/Group Containers
-    # trips the macOS "would like to access data from other apps" prompt, and it
-    # reappears whenever the code signature changes — in development, every
-    # build. Empty means no container access, no prompt, and a placeholder
-    # widget. See docs/configuration.md to turn it on.
-    WHIP_APP_GROUP: ""
+    # The cost is the macOS "would like to access data from other apps" prompt,
+    # which is keyed to the code signature: once for an installed signed build,
+    # but on every rebuild during development. Set this to "" to trade the
+    # widget away and never see the prompt. See docs/configuration.md.
+    WHIP_APP_GROUP: group.com.arcea.Whip
 
 targets:
   Whip:

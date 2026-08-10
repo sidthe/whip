@@ -50,7 +50,7 @@ enum LoopFileController {
         if official.fiveHourPercentage >= fiveHourPauseThreshold, official.fiveHourResetAt > now {
             return Decision(
                 state: .resting,
-                reason: "5-hour quota spent, resting until \(time(official.fiveHourResetAt))",
+                reason: "5-hour quota at \(Int(official.fiveHourPercentage))%, resting until \(time(official.fiveHourResetAt))",
                 reasonStatesResetTime: true
             )
         }
@@ -60,14 +60,14 @@ enum LoopFileController {
            weekly >= weeklyPauseThreshold, weeklyReset > now {
             return Decision(
                 state: .resting,
-                reason: "Weekly quota spent, resting until \(date(weeklyReset))",
+                reason: "Weekly quota at \(Int(weekly))%, resting until \(date(weeklyReset))",
                 reasonStatesResetTime: true
             )
         }
 
         return Decision(
             state: .active,
-            reason: "\(Int((100 - official.fiveHourPercentage).rounded()))% of the 5-hour quota left — working"
+            reason: "5-hour quota at \(Int(official.fiveHourPercentage))% — working"
         )
     }
 

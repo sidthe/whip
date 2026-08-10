@@ -41,25 +41,27 @@ hatch when one project needs different rules.
 ## The App Group and the widget
 
 The widget is sandboxed, so it can only read the app's data through a shared
-App Group container. Whip ships with **no group configured**, because touching
-`~/Library/Group Containers` triggers the macOS "would like to access data from
-other apps" prompt on every build whose signature changed.
+App Group container. Whip ships **with a group configured** (`group.com.arcea.Whip`), because
+without one the widget can only ever show a placeholder.
+
+The cost is the macOS "would like to access data from other apps" prompt.
+It is keyed to the **code signature**, so:
+
+| | Prompt |
+|---|---|
+| An installed, signed build | once |
+| Rebuilding during development | every build, because the signature changes each time |
 
 Trade-off:
 
-| `WHIP_APP_GROUP` | Widget | TCC prompt |
+| `WHIP_APP_GROUP` | Widget | Prompt |
 |---|---|---|
-| empty (default) | placeholder only | never |
-| a registered group | live data | on signature change |
+| `group.com.arcea.Whip` (default) | live data | once per signature |
+| empty | placeholder only | never |
 
-To enable it:
-
-1. Register an App Group with your developer team (Xcode → Signing &
-   Capabilities, or the developer portal).
-2. Set it in `project.yml` under `settings.base.WHIP_APP_GROUP`.
-3. Add the same identifier to `Supporting/Whip.entitlements` and
-   `Supporting/WhipWidget.entitlements`.
-4. `xcodegen generate` and rebuild.
+To use your own group, set it in `project.yml` under
+`settings.base.WHIP_APP_GROUP` **and** in both files under `Supporting/`, then
+`xcodegen generate`. To turn it off entirely, clear all three.
 
 ## Environment
 

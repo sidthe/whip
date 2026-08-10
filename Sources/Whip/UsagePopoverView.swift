@@ -24,7 +24,7 @@ struct UsageMenuBarLabel: View {
         if snapshot.loopState == .resting {
             return "\(loop), resuming at \(snapshot.menuBarText())"
         }
-        guard let fraction = snapshot.quotaRemainingFraction else {
+        guard let fraction = snapshot.quotaFraction else {
             return "\(loop), quota unknown"
         }
         return "\(loop), \(Int(fraction * 100)) percent used"
@@ -80,7 +80,7 @@ struct UsagePopoverView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            UsageRing(remaining: store.snapshot.quotaRemainingFraction, state: store.snapshot.loopState)
+            UsageRing(used: store.snapshot.quotaFraction, state: store.snapshot.loopState)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Whip").font(.headline)
                 Text(store.snapshot.loopState.displayName)
@@ -94,11 +94,11 @@ struct UsagePopoverView: View {
     @ViewBuilder
     private var metrics: some View {
         VStack(spacing: 9) {
-            if let remaining = store.snapshot.quotaRemainingFraction {
-                MetricRow("5-hour quota", "\(Int((remaining * 100).rounded()))% left", "gauge.with.dots.needle.50percent")
+            if let used = store.snapshot.quotaFraction {
+                MetricRow("5-hour quota", "\(Int((used * 100).rounded()))% used", "gauge.with.dots.needle.50percent")
             }
             if let weekly = store.snapshot.officialWeeklyUsagePercentage {
-                MetricRow("Weekly quota", "\(Int((100 - weekly).rounded()))% left", "calendar")
+                MetricRow("Weekly quota", "\(Int(weekly.rounded()))% used", "calendar")
             }
             MetricRow("Tokens this window", store.snapshot.tokens.formatted(), "text.word.spacing")
             MetricRow("Messages", store.snapshot.messages.formatted(), "bubble.left.and.bubble.right")
@@ -159,15 +159,15 @@ struct UsagePopoverView: View {
 
 /// Ring tinted by state, per the brand: green running, red reined in.
 private struct UsageRing: View {
-    /// Tokens remaining. Nil when there is no live reading — the ring shows an
-    /// em dash rather than a number derived from something else.
-    let remaining: Double?
+    /// Fraction of the window used. Nil when there is no live reading — the
+    /// ring shows an em dash rather than a number derived from something else.
+    let used: Double?
     let state: LoopState
 
     private var tint: Color {
         switch state {
         // Running low turns the ring amber-blue before it ever rests.
-        case .active: (remaining ?? 1) <= 0.15 ? Brand.primary : Brand.running
+        case .active: (used ?? 0) >= 0.85 ? Brand.primary : Brand.running
         case .resting: Brand.paused
         case .unmanaged: Brand.grey
         }
@@ -176,14 +176,14 @@ private struct UsageRing: View {
     var body: some View {
         ZStack {
             Circle().stroke(.quaternary, lineWidth: 7)
-            Circle().trim(from: 0, to: remaining ?? 0)
+            Circle().trim(from: 0, to: used ?? 0)
                 .stroke(tint, style: .init(lineWidth: 7, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text(remaining.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
+            Text(used.map { "\(Int(($0 * 100).rounded()))%" } ?? "—")
                 .font(.caption.bold()).monospacedDigit()
         }
         .frame(width: 54, height: 54)
-        .accessibilityLabel(remaining.map { "\(Int(($0 * 100).rounded())) percent of quota left" }
+        .accessibilityLabel(used.map { "\(Int(($0 * 100).rounded())) percent of quota used" }
             ?? "quota reading unavailable")
     }
 }

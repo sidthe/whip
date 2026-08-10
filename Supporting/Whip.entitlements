@@ -3,10 +3,14 @@
 <plist version="1.0">
 <dict>
 	<!--
-		No App Group by default. Adding one here (and to WHIP_APP_GROUP in
-		project.yml) enables the widget's live data, at the cost of the macOS
-		"would like to access data from other apps" prompt on every build whose
-		signature changed. See docs/configuration.md.
+		Shared container for the widget. Must match WHIP_APP_GROUP in
+		project.yml. Remove both to build without the App Group: the widget
+		then shows a placeholder, and the macOS "access data from other apps"
+		prompt never appears. See docs/configuration.md.
 	-->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.arcea.Whip</string>
+	</array>
 </dict>
 </plist>

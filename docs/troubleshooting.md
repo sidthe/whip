@@ -69,15 +69,21 @@ You are building with an App Group configured. Reaching into
 `~/Library/Group Containers` trips that macOS prompt, and it reappears whenever
 the code signature changes — every build, in development.
 
-Whip ships with the group empty for exactly this reason. If you set
-`WHIP_APP_GROUP` in `project.yml`, expect the prompt; leave it empty and the
-widget shows a placeholder instead. See [configuration](configuration.md).
+This is expected during development and is not a bug: the grant is tied to the
+code signature, and every rebuild produces a new one. An installed signed build
+prompts once.
+
+The group is on by default because the widget cannot read anything without it.
+Clear `WHIP_APP_GROUP` in `project.yml` and both files under `Supporting/` to
+trade the widget away and never see the prompt. See
+[configuration](configuration.md).
 
 ## The widget shows nothing
 
-Without an App Group the widget cannot read the app's data — a sandboxed
-extension has its own container. That is the default. See
-[configuration](configuration.md) to enable it.
+The widget reads a small snapshot the app writes into their shared App Group
+container. If it shows "Open Whip", either Whip has not run yet, or the App
+Group is not configured — check `WHIP_APP_GROUP` in `project.yml` matches both
+files under `Supporting/`. See [configuration](configuration.md).
 
 ## The build fails with "future Xcode project file format"
 

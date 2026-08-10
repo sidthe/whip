@@ -39,15 +39,6 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         case official, localEstimate = "local_estimate", unknown
     }
 
-    /// Tokens remaining, 0...1, or nil when there is no live quota reading.
-    ///
-    /// Remaining rather than used: the question the app answers is "how much
-    /// have I got left", and a ring that empties as you spend reads the same
-    /// way a fuel gauge does.
-    var quotaRemainingFraction: Double? {
-        quotaFraction.map { 1 - $0 }
-    }
-
     /// 0...1 of the window consumed, or nil when there is no live reading.
     ///
     /// Deliberately NOT backed by the local estimate. The estimate counts every
@@ -64,23 +55,21 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
 
     /// What the menu bar shows beside the mark.
     ///
-    /// Tokens left while there is anything left to spend. A time appears only
-    /// once the budget is exhausted and the loop is paused — at that point the
-    /// percentage is 0 and tells you nothing you can act on, whereas the reset
-    /// time does. A time is never shown as though it were a usage figure.
+    /// Usage while there is budget to spend. A time appears only once the
+    /// budget is exhausted and the loop is paused, where the percentage is
+    /// pinned at 100 and the reset time is the only actionable number. A time
+    /// is never shown in place of a usage figure otherwise.
     func menuBarText(now: Date = .now) -> String {
         if loopState == .resting, let resetAt, resetAt > now {
             return resetAt.formatted(date: .omitted, time: .shortened)
         }
-        guard let remaining = quotaRemainingFraction else { return "—" }
-        return "\(Int((remaining * 100).rounded()))% left"
+        guard let quotaFraction else { return "—" }
+        return "\(Int((quotaFraction * 100).rounded()))%"
     }
 
     enum QuotaAge: Codable, Equatable, Sendable {
         case live
         case stale(capturedAt: Date)
-        /// Recently captured, but for a window that has already reset.
-        case expired
         case missing
 
         var isLive: Bool { self == .live }
@@ -92,8 +81,6 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
                 nil
             case .stale(let capturedAt):
                 "Last seen \(Self.elapsed(since: capturedAt, now: now)) ago — Claude Code is not running, so this is not current"
-            case .expired:
-                "The window this measured has already reset — waiting for Claude Code to report the new one"
             case .missing:
                 "No quota data yet — send one Claude message to populate it"
             }
