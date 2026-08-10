@@ -212,10 +212,14 @@ final class UsageStore: ObservableObject {
     /// Rewrite the loop file now, rather than waiting out the interval.
     func writeLoopFileNow() {
         Task {
-            let official = OfficialRateLimitState.load()
-            let decision = LoopFileController.decide(forcedRest: forcedRest, official: official)
+            // The whole reading, so a manual write reaches the same decision as
+            // the scheduled one — including holding a rest through a window
+            // whose last measurement has gone stale.
+            let reading = OfficialRateLimitState.read()
+            let decision = LoopFileController.decide(forcedRest: forcedRest, reading: reading)
             do {
-                let changed = try LoopFileController.write(decision, resumeAt: official?.fiveHourResetAt)
+                let changed = try LoopFileController.write(
+                    decision, resumeAt: reading.state?.fiveHourResetAt)
                 loopFileMessage = changed ? "Wrote \(LoopFileController.fileURL.path)" : "Already up to date."
             } catch {
                 loopFileMessage = UsageEngine.describe(error)

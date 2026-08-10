@@ -50,9 +50,12 @@ struct OfficialRateLimitState: Sendable, Equatable {
             return nil
         }
 
-        var age: UsageSnapshot.QuotaAge {
+        /// Takes a clock, because "rolled over" is a fact about the reading
+        /// relative to now rather than a property of the file: a reading can be
+        /// seconds old and still describe a window that has finished.
+        func age(now: Date) -> UsageSnapshot.QuotaAge {
             switch self {
-            case .fresh: .live
+            case .fresh(let state): state.fiveHourResetAt > now ? .live : .rolledOver
             case .noQuota: .noQuota
             case .stale(let state): .stale(capturedAt: state.capturedAt)
             case .missing: .missing

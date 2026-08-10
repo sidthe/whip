@@ -19,10 +19,16 @@ checkbox.
 | 5-hour rest threshold | 85% | `LoopFileController.fiveHourPauseThreshold` |
 | Weekly rest threshold | 95% | `LoopFileController.weeklyPauseThreshold` |
 | Reading freshness limit | 900s | `OfficialRateLimitState.maximumAge` |
+| Longest hold on a stale 5-hour reading | 5h | `LoopFileController.fiveHourHoldLimit` |
+| Longest hold on a stale weekly reading | 7d | `LoopFileController.weeklyHoldLimit` |
 | Refresh interval | 15s | `UsageStore` |
 
 The thresholds sit below 100 on purpose: the point is to stop *before* the
 window is gone, leaving room for the work you want to do yourself.
+
+The two hold limits are belt and braces, not the mechanism. What ends a hold is
+the reset instant the reading itself carries; the limits only stop a nonsense
+future instant from pinning the loop for longer than the window it claims.
 
 ## Accounts with no plan quota
 

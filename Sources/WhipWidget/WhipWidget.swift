@@ -78,17 +78,22 @@ struct WhipWidgetView: View {
 
     private func quota(_ snapshot: UsageSnapshot) -> String {
         if let fraction = snapshot.quotaFraction { return "\(Int((fraction * 100).rounded()))% used" }
-        return snapshot.hasNoPlanQuota ? UsageSnapshot.noPlanQuotaHeadline : "quota unknown"
+        return switch snapshot.quotaAge {
+        case .noQuota: UsageSnapshot.noPlanQuotaHeadline
+        // Short by necessity: a small widget has one line for this. The popover
+        // carries the sentence explaining what is being waited for.
+        case .rolledOver: "New window"
+        case .live, .stale, .missing: "quota unknown"
+        }
     }
 
     private func staleness(_ snapshot: UsageSnapshot) -> String? {
         let age = Date.now.timeIntervalSince(snapshot.updatedAt)
-        // A no-quota session has nothing that could go stale, so it drops
-        // through to the burn rate — the only live figure it has.
+        // A no-quota session has nothing that could go stale, and a rolled-over
+        // one is current — it is its subject that expired. Both drop through to
+        // the burn rate rather than claiming a reading is out of date.
         guard age > 900 else {
-            return snapshot.quotaAge.isLive || snapshot.hasNoPlanQuota
-                ? nil
-                : "quota reading is not current"
+            return snapshot.stalenessWarning() == nil ? nil : "quota reading is not current"
         }
         return "last updated \(UsageSnapshot.QuotaAge.elapsed(since: snapshot.updatedAt, now: .now)) ago"
     }

@@ -52,14 +52,14 @@ struct UsagePopoverView: View {
 
             metrics
 
-            if let caption = store.snapshot.quotaAge.caption() {
+            if let caption = store.snapshot.stalenessWarning() {
                 Label(caption, systemImage: "clock.badge.exclamationmark")
                     .font(.caption).foregroundStyle(Brand.paused)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if store.snapshot.hasNoPlanQuota {
-                // Deliberately secondary, not Brand.paused. Nothing here is
-                // broken and there is nothing for the user to do.
-                Label(UsageSnapshot.noPlanQuotaExplanation, systemImage: "infinity")
+            } else if let note = store.snapshot.quotaAge.note {
+                // Deliberately secondary, not Brand.paused. These are states
+                // where Whip is waiting on Claude Code, not on the user.
+                Label(note, systemImage: store.snapshot.hasNoPlanQuota ? "infinity" : "arrow.clockwise.circle")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -118,12 +118,11 @@ struct UsagePopoverView: View {
             MetricRow("Tokens this window", store.snapshot.tokens.formatted(), "text.word.spacing")
             MetricRow("Messages", store.snapshot.messages.formatted(), "bubble.left.and.bubble.right")
             MetricRow("Estimated cost", store.snapshot.estimatedCostUSD.formatted(.currency(code: "USD")), "dollarsign.circle")
-            // Hidden rather than dashed when there is no window to reset: an
-            // em dash invites the user to wait for a figure that never comes.
-            if !store.snapshot.hasNoPlanQuota {
-                MetricRow("Resets",
-                          store.snapshot.resetAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "—",
-                          "timer")
+            // Hidden rather than dashed. An em dash in a row labelled "Resets"
+            // invites the reader to wait for a time that, in every state where
+            // it is absent, is not coming.
+            if let resets = store.snapshot.resetAt {
+                MetricRow("Resets", resets.formatted(date: .omitted, time: .shortened), "timer")
             }
         }
     }

@@ -17,13 +17,21 @@ for a click.
 
 **S3 — A displayed number is a true number.**
 No figure is presented as current unless it was measured within the last 15
-minutes. When it was not, the app says how old it is. Being silent about
-staleness is a failure even if the number happens to still be right.
+minutes **and the window it measured is still running**. When it was not, the
+app says how old it is, or what it is waiting for. Being silent about staleness
+is a failure even if the number happens to still be right, and a figure whose
+window has ended is not stale — it is finished, and belongs off the screen.
 
 **S4 — Unknown never blocks work.**
-Missing or stale telemetry results in the working state, always. A monitor that
+Genuinely unknown telemetry results in the working state, always. A monitor that
 stops the loop when it cannot see is worse than no monitor, because nothing
 running is exactly what makes it blind.
+
+An old reading is not automatically unknown. Usage only rises within a window,
+so a reading taken inside the window still running is a **lower bound** on now,
+not a guess: it keeps the loop resting until the window it named is over. The
+rest is bounded by that instant and any message re-measures it. What must never
+happen is a rest with no expiry attached.
 
 **S5 — Nothing leaves the machine.**
 No network calls. Transcripts are read locally and never copied, summarised or

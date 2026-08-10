@@ -159,6 +159,46 @@ The suite stands at 163 checks: 136 in WhipKit, 27 in the statusline bridge.
 `scripts/render-ui.sh` now renders the widget too, so the surface that is
 glanced at most and run least is no longer the one nobody looks at.
 
+## M8 — What an expired window means · shipped
+
+Two defects sat either side of one confusion: an elapsed reset instant does not
+make a reading old, and an old reading is not automatically wrong. Both were
+reproduced against the real engine before anything was changed.
+
+The loop resumed 15 minutes after Claude went quiet, with the window still
+spent. Whip rested at 100%, Claude stopped, nothing refreshed the state file,
+the reading aged out, and "unknown means work" did the rest — S1 defeated by its
+own guard going blind. The fix is not a longer freshness limit but a different
+question: usage only rises within a window, so a reading taken inside the window
+still running is a lower bound on now, not a guess. 100% twenty minutes ago
+cannot have become 40%. The rest now holds until the instant the reading itself
+names, and `decide` takes the whole `Reading` rather than a state value plus
+flags — a caller that holds a percentage should not be able to forget to ask
+which window it belongs to, which is precisely how this happened.
+
+The other direction: a capture seconds old, describing a window that ended an
+hour earlier, displayed as a confident "100%". M6 had already half-seen this and
+hid the reset instant while keeping the percentage, on the grounds that the reset
+was the untrustworthy part. That was half right. They arrive together and
+describe the same finished window; trusting one and not the other is what left
+the menu bar reading 100% for a window that was over. Both are withheld now, and
+the surfaces say what they are waiting for.
+
+**Measured:** S1 met where it was previously defeated — a rest survives the
+silence that follows it, and its expiry is the window's, not a timeout's. S3 met
+more strictly: a figure now has to be recent *and* describe a live window, which
+is what "current" meant all along. S4 rewritten rather than broken — genuinely
+unknown still works, and `goals.md` now states why a stale reading inside its own
+window is not unknown. S2 unchanged: the hold releases itself at the reset
+instant with no user action, verified by test.
+
+One user-visible loss, taken deliberately: while resting on a held reading there
+is no percentage on screen at all. The alternative was two differently-meaning
+numbers in the same slot, distinguished by a caption — the mistake M4 spent a
+milestone undoing. The resume time is the actionable figure and it is shown.
+
+The suite stands at 186 checks: 159 in WhipKit, 27 in the statusline bridge.
+
 ## Next
 
 - Tag `v0.1.0` and make the repository public. The gates are green: 135 checks

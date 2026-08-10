@@ -129,9 +129,20 @@ struct SettingsView: View {
                 // the row would be the same sentence twice on one screen.
                 Label(UsageSnapshot.noPlanQuotaHeadline, systemImage: "infinity")
                     .font(.callout)
+            } else if let note = store.snapshot.quotaAge.note {
+                Label(note, systemImage: "arrow.clockwise.circle")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if store.snapshot.loopState == .resting, let resets = store.snapshot.resetAt {
+                // Resting on a reading that has gone stale inside its own
+                // window. There is no current percentage to print, and the
+                // resume time is the figure that matters anyway.
+                Label("Resting until \(resets.formatted(date: .omitted, time: .shortened))",
+                      systemImage: "moon.zzz")
+                    .font(.callout)
             } else {
                 Label(
-                    store.snapshot.quotaAge.caption() ?? "Waiting for Claude Code's next response.",
+                    store.snapshot.stalenessWarning() ?? "Waiting for Claude Code's next response.",
                     systemImage: "clock.badge.exclamationmark"
                 )
                 .font(.callout).foregroundStyle(Brand.paused)
@@ -142,7 +153,7 @@ struct SettingsView: View {
         } footer: {
             Text(store.snapshot.hasNoPlanQuota
                  ? "Claude Code reports 5-hour and weekly windows only for Claude plan accounts. This session is billed through the Anthropic API, so there is no window for Whip to guard and the loop runs until you stop it."
-                 : "Captured locally from Claude Code's status line, which only runs while a session is live. Unknown quota counts as available — resting on missing data would stop the loop restarting itself.")
+                 : "Captured locally from Claude Code's status line, which only runs while a session is live. Genuinely unknown quota counts as available, or the loop could never restart itself — but a reading that went stale inside the window it measured keeps resting until that window ends.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

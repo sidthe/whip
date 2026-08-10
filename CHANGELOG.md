@@ -6,6 +6,18 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- The loop no longer resumes 15 minutes into a window it had already spent.
+  Whip rested at 100%, Claude went quiet, the reading aged out, and the loop was
+  told to work again with the window still gone — the exact failure the app
+  exists to prevent. A reading taken inside the window still running is now
+  treated as a lower bound on current usage rather than discarded, so the rest
+  holds until the window it named is over
+  ([#11](https://github.com/sidthe/whip/issues/11)).
+- A percentage from a window that has already ended is no longer displayed as
+  current. Claude Code keeps reporting a finished window for up to an hour after
+  the rollover; Whip already refused to show the reset instant that arrived with
+  it, and now withholds the percentage too, saying what it is waiting for
+  ([#12](https://github.com/sidthe/whip/issues/12)).
 - Accounts billed through the Anthropic API — an API key, `apiKeyHelper`,
   Bedrock or Vertex — no longer see a permanent red *"No quota data yet — send
   one Claude message to populate it"*. Claude Code publishes quota windows only
