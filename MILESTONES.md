@@ -48,7 +48,7 @@ verified by test.
 
 ## M5 — First open-source release · shipped
 
-MIT licence, contributing guide, a 55-check test suite runnable with the Swift
+MIT licence, contributing guide, a 57-check test suite runnable with the Swift
 toolchain alone, and CI running both the tests and a real `xcodebuild`.
 
 **Measured:** S1–S7 are covered by automated checks except S5, which is
