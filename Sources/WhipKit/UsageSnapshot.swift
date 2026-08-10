@@ -69,6 +69,8 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
     enum QuotaAge: Codable, Equatable, Sendable {
         case live
         case stale(capturedAt: Date)
+        /// Recently captured, but for a window that has already reset.
+        case expired
         case missing
 
         var isLive: Bool { self == .live }
@@ -80,6 +82,8 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
                 nil
             case .stale(let capturedAt):
                 "Last seen \(Self.elapsed(since: capturedAt, now: now)) ago — Claude Code is not running, so this is not current"
+            case .expired:
+                "The window this measured has already reset — waiting for Claude Code to report the new one"
             case .missing:
                 "No quota data yet — send one Claude message to populate it"
             }

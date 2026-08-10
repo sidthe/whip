@@ -157,6 +157,26 @@ withTemporaryDirectory("freshness boundary") { home in
     check(OfficialRateLimitState.load(now: now, home: home) == nil, "just outside the freshness window")
 }
 
+withTemporaryDirectory("fresh capture of a finished window") { home in
+    // Observed in the wild: Claude Code reported 96% used alongside a reset
+    // instant 75 minutes in the past. The capture is seconds old, but the
+    // window it measured has ended, so the percentage describes something that
+    // no longer exists. Printing it produced "96% — working", which reads as a
+    // contradiction and was the remaining source of the flapping display.
+    try writeTelemetry(home, percentage: 96, resetAt: behind, capturedAt: now)
+    guard case .expired(let s) = OfficialRateLimitState.read(now: now, home: home) else {
+        return fail("a fresh capture with an elapsed reset should read as expired")
+    }
+    equal(s.fiveHourPercentage, 96, "the value is retained for diagnostics")
+    check(OfficialRateLimitState.load(now: now, home: home) == nil,
+          "an expired window yields no usable reading")
+    equal(LoopFileController.decide(
+        forcedRest: false, official: OfficialRateLimitState.load(now: now, home: home), now: now).state,
+          .active, "an elapsed window means work may continue")
+    check(UsageSnapshot.QuotaAge.expired.caption(now: now)?.contains("already reset") == true,
+          "the UI says the window has reset rather than showing a stale percentage")
+}
+
 withTemporaryDirectory("no captured_at") { home in
     try writeTelemetry(home, percentage: 50, resetAt: ahead, capturedAt: nil)
     check(OfficialRateLimitState.load(now: now, home: home) == nil,
@@ -608,7 +628,7 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 112
+let expectedChecks = 116
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

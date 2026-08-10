@@ -30,12 +30,17 @@ struct OfficialRateLimitState: Sendable, Equatable {
         case fresh(OfficialRateLimitState)
         /// Present but too old to be a live measurement.
         case stale(OfficialRateLimitState)
+        /// Captured recently, but describing a window that has since ended —
+        /// its reset instant is in the past. Claude Code can report a
+        /// percentage alongside an already-elapsed reset, and passing that
+        /// through means showing a figure for a window that no longer exists.
+        case expired(OfficialRateLimitState)
         case missing
 
         /// Any reading, fresh or not — for display of "last seen" only.
         var state: OfficialRateLimitState? {
             switch self {
-            case .fresh(let state), .stale(let state): state
+            case .fresh(let state), .stale(let state), .expired(let state): state
             case .missing: nil
             }
         }
@@ -50,6 +55,7 @@ struct OfficialRateLimitState: Sendable, Equatable {
             switch self {
             case .fresh: .live
             case .stale(let state): .stale(capturedAt: state.capturedAt)
+            case .expired: .expired
             case .missing: .missing
             }
         }
@@ -61,9 +67,10 @@ struct OfficialRateLimitState: Sendable, Equatable {
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Reading {
         guard let state = parse(stateFileURL(home: home)) else { return .missing }
-        return now.timeIntervalSince(state.capturedAt) <= maximumAge
-            ? .fresh(state)
-            : .stale(state)
+        guard now.timeIntervalSince(state.capturedAt) <= maximumAge else { return .stale(state) }
+        // A fresh capture can still describe a finished window.
+        guard state.fiveHourResetAt > now else { return .expired(state) }
+        return .fresh(state)
     }
 
     /// Only a live measurement. Stale data is deliberately indistinguishable
