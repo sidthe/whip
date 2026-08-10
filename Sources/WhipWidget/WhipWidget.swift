@@ -54,7 +54,7 @@ struct WhipWidgetView: View {
                 .foregroundStyle(snapshot.loopState == .resting ? .orange : .green)
                 .font(.headline)
 
-                Text(snapshot.quotaFraction.map { "\(Int($0 * 100))% of quota" } ?? "quota unknown")
+                Text(snapshot.quotaRemainingFraction.map { "\(Int(($0 * 100).rounded()))% left" } ?? "quota unknown")
                     .font(.title3).monospacedDigit()
 
                 // The one surface glanced at without opening anything must not

@@ -39,7 +39,16 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         case official, localEstimate = "local_estimate", unknown
     }
 
-    /// 0...1 for the ring, or nil when there is no live quota reading.
+    /// Tokens remaining, 0...1, or nil when there is no live quota reading.
+    ///
+    /// Remaining rather than used: the question the app answers is "how much
+    /// have I got left", and a ring that empties as you spend reads the same
+    /// way a fuel gauge does.
+    var quotaRemainingFraction: Double? {
+        quotaFraction.map { 1 - $0 }
+    }
+
+    /// 0...1 of the window consumed, or nil when there is no live reading.
     ///
     /// Deliberately NOT backed by the local estimate. The estimate counts every
     /// token in the window against an arbitrary reference figure, so a normal
@@ -55,15 +64,16 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
 
     /// What the menu bar shows beside the mark.
     ///
-    /// Resting shows when work resumes, because at that point the percentage is
-    /// no longer the useful number — "100%" tells you nothing you can act on,
-    /// whereas "2:10" does.
+    /// Tokens left while there is anything left to spend. A time appears only
+    /// once the budget is exhausted and the loop is paused — at that point the
+    /// percentage is 0 and tells you nothing you can act on, whereas the reset
+    /// time does. A time is never shown as though it were a usage figure.
     func menuBarText(now: Date = .now) -> String {
         if loopState == .resting, let resetAt, resetAt > now {
             return resetAt.formatted(date: .omitted, time: .shortened)
         }
-        guard let quotaFraction else { return "—" }
-        return "\(Int(quotaFraction * 100))%"
+        guard let remaining = quotaRemainingFraction else { return "—" }
+        return "\(Int((remaining * 100).rounded()))% left"
     }
 
     enum QuotaAge: Codable, Equatable, Sendable {

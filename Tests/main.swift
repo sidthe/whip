@@ -112,8 +112,12 @@ equal(LoopFileController.decide(forcedRest: false,
 equal(LoopFileController.decide(forcedRest: false,
                                 official: state(fiveHour: 10, weekly: 99, weeklyReset: behind), now: now).state, .active,
       "an elapsed weekly reset does not rest")
-check(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 91), now: now).reason.contains("91%"),
-      "the reason states the percentage")
+check(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 40), now: now)
+        .reason.contains("60% of the 5-hour quota left"),
+      "the working reason states what is left, matching the display")
+check(LoopFileController.decide(forcedRest: false, official: state(fiveHour: 91), now: now)
+        .reason.contains("spent"),
+      "the resting reason says the quota is spent and when it returns")
 
 // MARK: - Reading telemetry
 
@@ -231,7 +235,7 @@ withTemporaryDirectory("state transitions") { home in
     var contents = try String(contentsOf: destination, encoding: .utf8)
     check(contents.contains("Loop resting"), "resting body is present")
     check(contents.contains("Stop this tick immediately"), "resting body stops the tick")
-    check(contents.contains("92%"), "resting header names the percentage")
+    check(contents.contains("spent"), "resting header says the quota is spent")
     check(contents.contains("already passed, ignore this file"),
           "resting body self-heals if Whip is not running to rewrite it")
     check(!contents.contains("# Autonomous work loop"), "resting file has no active body")
@@ -495,19 +499,30 @@ check(snapshot.resetAt == nil, "and no invented reset time — this was the jump
 
 snapshot.officialUsagePercentage = 91
 equal(snapshot.quotaFraction, 0.91, "an official percentage is converted from 0-100 to 0-1")
+equal(snapshot.quotaRemainingFraction.map { Int(($0 * 100).rounded()) }, 9,
+      "the display figure is what is LEFT, not what is used")
 snapshot.officialUsagePercentage = 140
 equal(snapshot.quotaFraction, 1, "an over-100 percentage clamps to full")
 snapshot.officialUsagePercentage = -5
 equal(snapshot.quotaFraction, 0, "a negative percentage clamps to empty")
 snapshot.officialUsagePercentage = nil
 
-// Resting shows when work resumes; a percentage is not actionable there.
+// A time appears only once the budget is spent and the loop is paused. It is
+// never shown in place of a usage figure while there is anything left.
 snapshot.officialUsagePercentage = 100
 snapshot.loopState = .resting
 snapshot.resetAt = now.addingTimeInterval(3600)
-check(snapshot.menuBarText(now: now).contains(":"), "resting shows the reset time, not a percentage")
+check(snapshot.menuBarText(now: now).contains(":"),
+      "paused and exhausted shows the reset time")
 snapshot.loopState = .active
-equal(snapshot.menuBarText(now: now), "100%", "working shows the percentage")
+equal(snapshot.menuBarText(now: now), "0% left", "working always shows tokens left")
+snapshot.officialUsagePercentage = 38
+equal(snapshot.menuBarText(now: now), "62% left", "62 left when 38 is used")
+snapshot.loopState = .resting
+snapshot.resetAt = nil
+equal(snapshot.menuBarText(now: now), "62% left",
+      "resting without a known reset still shows tokens left, never a blank time")
+snapshot.loopState = .active
 snapshot.officialUsagePercentage = nil
 equal(snapshot.menuBarText(now: now), "—", "no live reading shows an em dash, not an invented number")
 
@@ -628,7 +643,7 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 116
+let expectedChecks = 120
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")
