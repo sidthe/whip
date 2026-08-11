@@ -88,7 +88,10 @@ Same mark, two states, one glance — in the menu bar, in the widget, and in the
 loop file itself.
 
 <p align="center">
-  <img src="docs/assets/screenshot-popover.png" alt="Whip's menu-bar popover showing quota and loop state" width="340">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-popover-dark.png">
+    <img src="docs/assets/screenshot-popover.png" alt="Whip's menu-bar popover showing quota and loop state" width="340">
+  </picture>
 </p>
 
 Two dials, two timescales: the rolling 5-hour window and the week. Each carries
@@ -99,12 +102,12 @@ a comfortable five hours beside a week that is nearly gone reads at a glance.
 
 | The week is going | Resting | Billed through the API |
 |:--:|:--:|:--:|
-| <img src="docs/assets/screenshot-popover-weekly.png" width="250" alt="Plenty of the 5-hour window left, 96% of the week gone"> | <img src="docs/assets/screenshot-popover-resting.png" width="250" alt="Resting: the 5-hour window spent, resting until it resets"> | <img src="docs/assets/screenshot-popover-no-quota.png" width="250" alt="No plan quota: one dial marked with an infinity glyph"> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-popover-weekly-dark.png"><img src="docs/assets/screenshot-popover-weekly.png" width="250" alt="Plenty of the 5-hour window left, 96% of the week gone"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-popover-resting-dark.png"><img src="docs/assets/screenshot-popover-resting.png" width="250" alt="Resting: the 5-hour window spent, resting until it resets"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-popover-no-quota-dark.png"><img src="docs/assets/screenshot-popover-no-quota.png" width="250" alt="No plan quota: one dial marked with an infinity glyph"></picture> |
 | Five hours of room and the week nearly gone — the case a row of text gets read past. | The 5-hour window is spent. The week is barely touched, so its dial stays calm. | No windows exist to guard. Whip says so in plain type and leaves the loop running. |
 
 | Settings | Widget |
 |:--:|:--:|
-| <img src="docs/assets/screenshot-settings.png" width="380" alt="Whip's settings window"> | <img src="docs/assets/screenshot-widget.png" width="180" alt="The Whip widget showing loop state and quota"> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-settings-dark.png"><img src="docs/assets/screenshot-settings.png" width="380" alt="Whip's settings window"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-widget-dark.png"><img src="docs/assets/screenshot-widget.png" width="180" alt="The Whip widget showing loop state and quota"></picture> |
 
 ## Getting started
 
@@ -273,7 +276,10 @@ make help     # everything else
 
 The screenshots in this file come out of `make ui`, which draws the real views
 offscreen — every state, including the ones that are hard to reach on purpose,
-like a spent window or an account with no quota at all.
+like a spent window or an account with no quota at all. Each state is rendered
+twice, light and dark (`<name>.png` and `<name>-dark.png`), and the README picks
+between them with `<picture>`; a screenshot that exists in only one appearance
+disappears into half of GitHub's readers.
 
 The suite is an executable target rather than an XCTest bundle, so it runs
 without Xcode — which also means `swift test` reports "no tests found". Use
