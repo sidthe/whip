@@ -128,7 +128,7 @@ try? FileManager.default.createDirectory(at: output, withIntermediateDirectories
 
 // The renderer is a command-line tool, not a bundle, so BuildInfo would
 // otherwise report "— (—)" and this process's temp directory — into the README.
-BuildInfo.preview = BuildInfo.Preview(version: "0.3.0", build: "1", location: nil)
+BuildInfo.preview = BuildInfo.Preview(version: "0.4.0", build: "1", location: nil)
 
 MainActor.assumeIsolated {
     let working = store {
@@ -273,12 +273,12 @@ MainActor.assumeIsolated {
     // and the About section says where this copy actually is — the state that
     // sent someone hunting through Info.plist by hand.
     BuildInfo.preview = BuildInfo.Preview(
-        version: "0.3.0", build: "1",
+        version: "0.4.0", build: "1",
         location: "~/Development/projects/whip/.build/xcode/Build/Products/Release")
     renderFitting(SettingsView().environmentObject(working),
            width: 520,
            to: output.appendingPathComponent("settings-not-installed.png"))
-    BuildInfo.preview = BuildInfo.Preview(version: "0.3.0", build: "1", location: nil)
+    BuildInfo.preview = BuildInfo.Preview(version: "0.4.0", build: "1", location: nil)
 
     // The widget is the surface glanced at without opening anything, so its
     // wrong states are the ones nobody notices. Both are rendered here.
