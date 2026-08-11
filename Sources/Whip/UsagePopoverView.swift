@@ -126,7 +126,7 @@ struct UsagePopoverView: View {
         switch store.snapshot.loopState {
         case .active:
             // Running low turns the ring blue before it ever rests.
-            (store.snapshot.quotaFraction ?? 0) >= LoopFileController.fiveHourPauseThreshold / 100
+            (store.snapshot.quotaFraction ?? 0) >= store.settings.pauseThresholds.fiveHour / 100
                 && !store.snapshot.hasNoPlanQuota ? Brand.primary : Brand.running
         case .resting: Brand.paused
         case .unmanaged: Brand.grey
@@ -135,8 +135,11 @@ struct UsagePopoverView: View {
 
     /// Deliberately not the loop state. A loop resting because the 5-hour window
     /// is spent must not paint the week red while the week is barely touched.
+    ///
+    /// Against the user's own threshold, not a fixed one: a ring that warns at
+    /// 95% while the loop actually rests at 70% is worse than no warning.
     private func weeklyTint(_ weekly: Double) -> Color {
-        weekly >= LoopFileController.weeklyPauseThreshold / 100 ? Brand.paused : Brand.primary
+        weekly >= store.settings.pauseThresholds.weekly / 100 ? Brand.paused : Brand.primary
     }
 
     @ViewBuilder
@@ -153,6 +156,14 @@ struct UsagePopoverView: View {
             // it is absent, is not coming.
             if let resets = store.snapshot.resetAt {
                 MetricRow("Resets", resets.formatted(date: .omitted, time: .shortened), "timer")
+            }
+            // The week's horizon, beside its percentage in the ring above. 58%
+            // of the week means nothing without knowing whether it refills in
+            // two hours or in five days. A different icon from the row above
+            // it: two identical ones on adjacent rows make them harder to tell
+            // apart, and telling them apart is the entire point.
+            if let weeklyResets = store.snapshot.weeklyResetText() {
+                MetricRow("Week resets", weeklyResets, "calendar")
             }
         }
     }

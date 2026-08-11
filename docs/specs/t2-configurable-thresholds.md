@@ -168,7 +168,41 @@ The popover changes matter as much as the decision ones: the ring turning blue
 "before it ever rests" is a promise about *this* user's threshold, and a ring
 that warns at 85 while the loop rests at 60 is actively misleading.
 
-### 5. Settings UI
+### 5. The rule in the file
+
+`loop.md` currently states the *measurement* ("5-hour quota at 62% — working")
+but not the rule that produced it. Claude reads this file as its instruction and
+cannot see the threshold it is being held to, so a rest that arrives at 60%
+looks arbitrary from inside the loop.
+
+The header gains one line, under the state sentence:
+
+```markdown
+<!-- Managed by Whip. Edits are overwritten.
+     A repository overrides this entirely with its own .claude/loop.md. -->
+
+> **5-hour quota at 62% — working.**
+> Whip rests the loop at 85% of the 5-hour window or 95% of the week.
+```
+
+- Carried on `Decision` as `var rule: String?`, computed in `decide` rather than
+  formatted in `header(_:resumeAt:)`. `decide` is the thing that knows whether a
+  threshold was consulted at all, and putting it there makes it assertable in the
+  existing `decide` tests instead of only through a file write.
+- **`rule` is nil for `.noQuota`** — there is no window to cross, and stating a
+  rule that cannot fire is the same defect the Settings footer already avoids
+  (its comment says so: it "reads as a promise Whip is failing to keep").
+- **`rule` is nil for `forcedRest`** — "Paused by you" was not a threshold
+  decision, and quoting a percentage rule beside it implies the loop will resume
+  when usage drops, which is false.
+- Present in **both** the active and resting states. Knowing the rule while
+  working is the more useful half: it tells Claude how much runway is left
+  before the rest it can already see coming.
+- Because `write` skips identical content, the added line does not change write
+  frequency — but it does mean the file is rewritten once after a threshold
+  change even when the state is unchanged, which is correct.
+
+### 6. Settings UI
 
 Two rows in the existing **Loop** section, directly beneath "Manage the loop
 file" and above "File":
@@ -184,8 +218,15 @@ Rest at          5-hour  [ 85 ]%  ──────●───   (slider, 10�
   useful range.
 - Both rows are `.disabled(!store.settings.managesLoopFile)`, matching the
   "Write now" button — thresholds do nothing when Whip is not writing the file.
-- Both rows are also disabled when `store.snapshot.hasNoPlanQuota`, for the
-  reason the footer already gives: there is no window to cross.
+- Both rows are **not** disabled for `hasNoPlanQuota`, despite the footer
+  dropping its threshold sentence for those accounts. The setting is persistent
+  and would govern the moment such an account had a window; blocking it stops
+  someone configuring Whip before the thing it configures exists.
+- `.disabled` alone is not enough. `LabeledContent` does not dim its label, and
+  neither the percentage `Text` nor the `Slider` knob visibly change — the row
+  stops working without looking stopped, beside an already-greyed "Write now".
+  The row also takes `.opacity(0.4)` when inert. Found by rendering the state,
+  which is the reason `settings-unmanaged` exists as a fixture.
 - Committing a change calls `store.saveSettings(_:)`, which persists and calls
   `refresh()`. **`refresh()` must reach a loop-file write**, so lowering the
   threshold below the current usage rests the loop within the poll interval
@@ -196,7 +237,7 @@ Rest at          5-hour  [ 85 ]%  ──────●───   (slider, 10�
 - Slider `onEditingChanged` gates the save, so dragging does not write settings
   and rewrite `loop.md` on every intermediate frame.
 
-### 6. Tests (`Tests/main.swift`)
+### 7. Tests (`Tests/main.swift`)
 
 New section `PauseThresholds`:
 
@@ -208,6 +249,9 @@ New section `PauseThresholds`:
   **and preserves the other fields** — the regression `init(from:)` exists for
 
 New cases in `LoopFileController.decide`:
+
+- `rule` is nil for `.noQuota` and for `forcedRest`, and non-nil and quoting the
+  configured values for fresh, stale and missing readings
 
 - at `thresholds: .init(fiveHour: 50, weekly: 95)`, a 60% reading rests
   (defaults would keep it active)
@@ -229,7 +273,10 @@ New cases in `LoopFileController.decide`:
 - [ ] A hand-edited `pauseThresholds` of `0` or `-1` in `UserDefaults` loads as
       10; `500` loads as 100.
 - [ ] The Settings footer sentence quotes the configured values.
-- [ ] Threshold rows are disabled when "Manage the loop file" is off.
+- [ ] `loop.md` carries the rule line in both states, quoting the configured
+      values, and omits it for forced rest and for no-plan-quota accounts.
+- [ ] Threshold rows are disabled **and visibly dimmed** when "Manage the loop
+      file" is off, and remain usable for a no-plan-quota account.
 - [ ] `make test` passes, including the existing ~20 `decide` cases unmodified.
 - [ ] `make ui` re-rendered, README/docs screenshots updated if the Loop section
       changed height (it will), in **both** appearances — see
@@ -247,9 +294,7 @@ New cases in `LoopFileController.decide`:
   immediately and the user may not connect it to the slider. The reason string
   already says "5-hour quota at 12%, resting until …", which names the cause;
   worth confirming that reads clearly at the extreme.
-- **Open:** should the weekly threshold be allowed *below* the 5-hour one? It is
-  coherent (weekly is the scarcer resource) and the spec allows it. No coupling
-  or warning is proposed — flagging in case that is not the intent.
-- **Open:** should `loop.md`'s header state the configured threshold, so Claude
-  can see the rule it is being held to? Out of scope here; the header currently
-  states the measurement, which is the more useful fact.
+- **Resolved:** the weekly threshold is fully independent of the 5-hour one, any
+  value in 10…100. No coupling, no ordering constraint, no warning when weekly
+  sits below 5-hour — that combination is legitimate, not a mistake to catch.
+- **Resolved:** `loop.md` states the rule. See "The rule in the file" below.

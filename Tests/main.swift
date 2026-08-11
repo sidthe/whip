@@ -146,6 +146,123 @@ check(LoopFileController.decide(forcedRest: false, reading: .noQuota(capturedAt:
 equal(LoopFileController.decide(forcedRest: true, reading: .noQuota(capturedAt: now), now: now).state,
       .resting, "forced rest still overrides it")
 
+// MARK: - Configurable thresholds
+
+section("PauseThresholds")
+
+equal(PauseThresholds(fiveHour: 0, weekly: 95).fiveHour, 10,
+      "below the floor clamps up — a 0 threshold would rest forever with nothing on screen to say why")
+equal(PauseThresholds(fiveHour: 85, weekly: -1).weekly, 10, "a negative weekly clamps to the floor")
+equal(PauseThresholds(fiveHour: 500, weekly: 95).fiveHour, 100, "above 100 clamps down")
+equal(PauseThresholds(fiveHour: 100, weekly: 100).fiveHour, 100, "100 is a legitimate choice, not clamped away")
+equal(PauseThresholds(fiveHour: .nan, weekly: .infinity), PauseThresholds.defaults,
+      "non-finite values fall back rather than propagating into a comparison")
+equal(PauseThresholds(fiveHour: 60, weekly: 40).weekly, 40,
+      "a weekly threshold below the 5-hour one is allowed — the two are independent")
+
+check(PauseThresholds(fiveHour: 70, weekly: 40).ruleSentence.contains("70%")
+        && PauseThresholds(fiveHour: 70, weekly: 40).ruleSentence.contains("40%"),
+      "the rule sentence quotes both configured values")
+
+if let decoded = try? JSONDecoder().decode(
+    PauseThresholds.self, from: Data(#"{"fiveHour":3,"weekly":250}"#.utf8)) {
+    equal(decoded, PauseThresholds(fiveHour: 10, weekly: 100),
+          "decoding clamps too — the settings blob is hand-editable")
+} else {
+    fail("out-of-range thresholds decode")
+}
+if let partial = try? JSONDecoder().decode(
+    PauseThresholds.self, from: Data(#"{"fiveHour":60}"#.utf8)) {
+    equal(partial, PauseThresholds(fiveHour: 60, weekly: 95),
+          "one missing key falls back on its own, without reverting the other")
+} else {
+    fail("a partial thresholds object decodes")
+}
+
+// The regression MonitorSettings.init(from:) exists for: a settings blob from
+// before thresholds existed must load them as defaults and keep everything else.
+if let legacy = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","managesLoopFile":false}"#) {
+    equal(legacy.pauseThresholds, PauseThresholds.defaults,
+          "a 0.2.0 settings blob loads the default thresholds")
+    equal(legacy.managesLoopFile, false, "and does not lose the settings it did carry")
+} else {
+    fail("a pre-thresholds settings blob decodes")
+}
+
+var customised = MonitorSettings.defaults
+customised.pauseThresholds = PauseThresholds(fiveHour: 55, weekly: 65)
+if let data = try? JSONEncoder().encode(customised),
+   let round = try? JSONDecoder().decode(MonitorSettings.self, from: data) {
+    equal(round.pauseThresholds, customised.pauseThresholds, "thresholds survive a settings round trip")
+} else {
+    fail("settings with custom thresholds round-trip")
+}
+
+section("LoopFileController.decide honours the configured thresholds")
+
+let low = PauseThresholds(fiveHour: 50, weekly: 95)
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 60)),
+                                thresholds: low, now: now).state, .resting,
+      "60% rests at a 50% threshold, where the default would keep working")
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 60)),
+                                now: now).state, .active,
+      "and the same reading is active at the default, so the threshold is what moved it")
+
+let everyToken = PauseThresholds(fiveHour: 100, weekly: 100)
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 99)),
+                                thresholds: everyToken, now: now).state, .active,
+      "at 100 the loop works until the window is genuinely spent")
+equal(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 100)),
+                                thresholds: everyToken, now: now).state, .resting,
+      "and 100% still rests — the comparison is >=, which is what makes 100 usable")
+
+equal(LoopFileController.decide(
+        forcedRest: false,
+        reading: .fresh(state(fiveHour: 10, weekly: 50, weeklyReset: ahead)),
+        thresholds: PauseThresholds(fiveHour: 85, weekly: 40), now: now).state, .resting,
+      "the weekly threshold moves independently of the 5-hour one")
+
+// The stale path is the one most easily missed when threading a new parameter
+// through, and it is the path that holds a rest across a whole window.
+equal(LoopFileController.decide(
+        forcedRest: false,
+        reading: .stale(state(fiveHour: 60, captured: now.addingTimeInterval(-1200))),
+        thresholds: low, now: now).state, .resting,
+      "a custom threshold applies to a stale reading too, not only a fresh one")
+
+section("The loop file states the rule, not just the measurement")
+
+check(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 40)),
+                                thresholds: low, now: now).rule?.contains("50%") == true,
+      "a working decision carries the rule, so Claude can see how much runway is left")
+check(LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 60)),
+                                thresholds: low, now: now).rule?.contains("50%") == true,
+      "and so does a resting one")
+equal(LoopFileController.decide(forcedRest: true, reading: .fresh(state(fiveHour: 10)),
+                                thresholds: low, now: now).rule, nil,
+      "a forced rest states no rule — it was the switch, not a percentage")
+equal(LoopFileController.decide(forcedRest: false, reading: .noQuota(capturedAt: now),
+                                thresholds: low, now: now).rule, nil,
+      "and neither does an account with no window the rule could ever fire on")
+
+withTemporaryDirectory("the rule reaches the file") { home in
+    let destination = home.appendingPathComponent(".claude/loop.md")
+    let working = LoopFileController.decide(forcedRest: false, reading: .fresh(state(fiveHour: 40)),
+                                            thresholds: low, now: now)
+    _ = try LoopFileController.write(working, resumeAt: nil, to: destination, templates: templates)
+    let contents = try String(contentsOf: destination, encoding: .utf8)
+    check(contents.contains("50%") && contents.contains("95%"),
+          "the file quotes both configured values, not the defaults")
+
+    // No window to cross, so no rule to state — the same reason Settings drops
+    // the sentence for these accounts.
+    let noQuota = LoopFileController.decide(forcedRest: false, reading: .noQuota(capturedAt: now),
+                                            thresholds: low, now: now)
+    _ = try LoopFileController.write(noQuota, resumeAt: nil, to: destination, templates: templates)
+    check(!(try String(contentsOf: destination, encoding: .utf8)).contains("rests the loop at"),
+          "and states no rule for an account that has no window to cross")
+}
+
 // MARK: - Reading telemetry
 
 section("OfficialRateLimitState.read")
@@ -670,6 +787,25 @@ equal(snapshot.weeklyFraction, 0.36, "the weekly fraction is the weekly percenta
 snapshot.officialWeeklyUsagePercentage = 140
 equal(snapshot.weeklyFraction, 1, "and is clamped, so a ring cannot overdraw itself")
 snapshot.officialWeeklyUsagePercentage = nil
+
+// The week's horizon. A percentage without one cannot be read: 58% of the week
+// means nothing until you know whether it refills in two hours or five days.
+equal(snapshot.weeklyResetText(now: now), nil,
+      "no weekly window means no reset text — hidden rather than dashed")
+snapshot.officialWeeklyResetAt = now.addingTimeInterval(3 * 3600)
+check(snapshot.weeklyResetText(now: now)?.contains(":") == true,
+      "a reset later today is just a time")
+equal(snapshot.weeklyResetText(now: now)?.contains(","), false,
+      "with no date part, which would be noise for today")
+snapshot.officialWeeklyResetAt = now.addingTimeInterval(3 * 86_400)
+if let text = snapshot.weeklyResetText(now: now) {
+    check(text.contains(":") && text.count > 5,
+          "a reset days out carries its weekday — a bare time would read as this afternoon",
+          detail: "got \(text)")
+} else {
+    fail("a weekly reset days out produces text")
+}
+snapshot.officialWeeklyResetAt = nil
 
 snapshot.quotaAge = .noQuota
 equal(snapshot.menuBarText(now: now), "",

@@ -19,9 +19,6 @@ enum LoopFileController {
         home.appendingPathComponent(".claude/\(filename)")
     }
 
-    static let fiveHourPauseThreshold = 85.0
-    static let weeklyPauseThreshold = 95.0
-
     struct Decision: Equatable, Sendable {
         let state: LoopState
         /// Shown in Settings and the popover, so the user can see why.
@@ -29,6 +26,15 @@ enum LoopFileController {
         /// True when `reason` already names the reset time, so the header does
         /// not print it a second time.
         var reasonStatesResetTime = false
+        /// The threshold rule that governs this decision, written into
+        /// `loop.md` so Claude can see the rule it is being held to and not
+        /// just the measurement that tripped it.
+        ///
+        /// Nil where no threshold was consulted: a forced rest is the user's
+        /// switch, not a percentage, and an account with no plan quota has no
+        /// window the rule could ever fire on. Stating a rule that cannot apply
+        /// reads as a promise Whip is failing to keep.
+        var rule: String?
     }
 
     /// How long a reading may go on governing after it stopped being current.
@@ -48,9 +54,16 @@ enum LoopFileController {
     /// only the fresh state is exactly how the loop came to resume 15 minutes
     /// into a window it had already spent: a caller held a percentage and had
     /// no way to be reminded to ask which window it belonged to.
+    ///
+    /// `thresholds` is a parameter rather than something read from
+    /// `UserDefaults` in here, and that is deliberate. This function's ~20 tests
+    /// are meaningful because it is a function of its arguments and nothing
+    /// else; reaching for ambient global state would make every one of them
+    /// share mutable process state.
     static func decide(
         forcedRest: Bool,
         reading: OfficialRateLimitState.Reading,
+        thresholds: PauseThresholds = .defaults,
         now: Date = .now
     ) -> Decision {
         if forcedRest {
@@ -62,44 +75,53 @@ enum LoopFileController {
             // No windows exist to reach a threshold, so none is consulted.
             return Decision(state: .active, reason: "No plan quota (API billing) — working")
         case .missing:
-            return Decision(state: .active, reason: "No quota data — assuming quota is available")
+            return Decision(state: .active,
+                            reason: "No quota data — assuming quota is available",
+                            rule: thresholds.ruleSentence)
         case .fresh(let official):
-            return decideOnMeasurement(official, now: now)
+            return decideOnMeasurement(official, thresholds: thresholds, now: now)
         case .stale(let official):
-            return decideOnLowerBound(official, now: now)
+            return decideOnLowerBound(official, thresholds: thresholds, now: now)
         }
     }
 
     /// A current reading, spoken about in the present tense.
     private static func decideOnMeasurement(
-        _ official: OfficialRateLimitState, now: Date
+        _ official: OfficialRateLimitState, thresholds: PauseThresholds, now: Date
     ) -> Decision {
-        if official.fiveHourPercentage >= fiveHourPauseThreshold, official.fiveHourResetAt > now {
+        let rule = thresholds.ruleSentence
+
+        if official.fiveHourPercentage >= thresholds.fiveHour, official.fiveHourResetAt > now {
             return Decision(
                 state: .resting,
                 reason: "5-hour quota at \(Int(official.fiveHourPercentage))%, resting until \(time(official.fiveHourResetAt))",
-                reasonStatesResetTime: true
+                reasonStatesResetTime: true,
+                rule: rule
             )
         }
 
         if let weekly = official.sevenDayPercentage,
            let weeklyReset = official.sevenDayResetAt,
-           weekly >= weeklyPauseThreshold, weeklyReset > now {
+           weekly >= thresholds.weekly, weeklyReset > now {
             return Decision(
                 state: .resting,
                 reason: "Weekly quota at \(Int(weekly))%, resting until \(date(weeklyReset))",
-                reasonStatesResetTime: true
+                reasonStatesResetTime: true,
+                rule: rule
             )
         }
 
         // Past its reset instant the percentage describes a window that has
         // ended, so it is not quoted as though it were the current one.
         guard official.fiveHourResetAt > now else {
-            return Decision(state: .active, reason: "The 5-hour window has rolled over — working")
+            return Decision(state: .active,
+                            reason: "The 5-hour window has rolled over — working",
+                            rule: rule)
         }
         return Decision(
             state: .active,
-            reason: "5-hour quota at \(Int(official.fiveHourPercentage))% — working"
+            reason: "5-hour quota at \(Int(official.fiveHourPercentage))% — working",
+            rule: rule
         )
     }
 
@@ -112,33 +134,38 @@ enum LoopFileController {
     /// is over is bounded, self-correcting on the next message, and never rests
     /// on anything that has to be assumed.
     private static func decideOnLowerBound(
-        _ official: OfficialRateLimitState, now: Date
+        _ official: OfficialRateLimitState, thresholds: PauseThresholds, now: Date
     ) -> Decision {
         let age = UsageSnapshot.QuotaAge.elapsed(since: official.capturedAt, now: now)
+        let rule = thresholds.ruleSentence
 
-        if official.fiveHourPercentage >= fiveHourPauseThreshold,
+        if official.fiveHourPercentage >= thresholds.fiveHour,
            official.fiveHourResetAt > now,
            now.timeIntervalSince(official.capturedAt) <= fiveHourHoldLimit {
             return Decision(
                 state: .resting,
                 reason: "5-hour quota was at \(Int(official.fiveHourPercentage))% \(age) ago — resting until \(time(official.fiveHourResetAt))",
-                reasonStatesResetTime: true
+                reasonStatesResetTime: true,
+                rule: rule
             )
         }
 
         if let weekly = official.sevenDayPercentage,
            let weeklyReset = official.sevenDayResetAt,
-           weekly >= weeklyPauseThreshold,
+           weekly >= thresholds.weekly,
            weeklyReset > now,
            now.timeIntervalSince(official.capturedAt) <= weeklyHoldLimit {
             return Decision(
                 state: .resting,
                 reason: "Weekly quota was at \(Int(weekly))% \(age) ago — resting until \(date(weeklyReset))",
-                reasonStatesResetTime: true
+                reasonStatesResetTime: true,
+                rule: rule
             )
         }
 
-        return Decision(state: .active, reason: "No current quota data — assuming quota is available")
+        return Decision(state: .active,
+                        reason: "No current quota data — assuming quota is available",
+                        rule: rule)
     }
 
     /// True when the file at `url` was written by Whip.
@@ -241,6 +268,14 @@ enum LoopFileController {
         // whereas "Paused by you" genuinely needs the time adding.
         if decision.state == .resting, !decision.reasonStatesResetTime, let resumeAt {
             lines.append("> Quota returns at \(date(resumeAt)).")
+        }
+        // The rule, not just the measurement. Claude reads this file as its
+        // instruction and could previously see that it had been rested without
+        // seeing what it was rested for — which makes a rest at 60% look
+        // arbitrary from the inside. Stated while working too: that is the
+        // half that says how much runway is left.
+        if let rule = decision.rule {
+            lines.append("> \(rule)")
         }
         lines.append("")
         lines.append("")

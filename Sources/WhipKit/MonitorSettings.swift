@@ -5,19 +5,26 @@ struct MonitorSettings: Codable, Equatable, Sendable {
     /// Whether Whip writes `~/.claude/loop.md`. Off leaves whatever is there
     /// untouched, for anyone who would rather manage it by hand.
     var managesLoopFile: Bool
+    /// The percentages at which the loop rests. User-set; `PauseThresholds`
+    /// owns the valid range.
+    var pauseThresholds: PauseThresholds
     var pricing: [String: ModelPrice]
 
     private enum CodingKeys: String, CodingKey {
-        case claudeProjectsPath, managesLoopFile, pricing
+        case claudeProjectsPath, managesLoopFile, pauseThresholds, pricing
     }
 
+    /// `pauseThresholds` is defaulted so the existing construction sites — all
+    /// of them in tests — keep compiling and keep meaning what they meant.
     init(
         claudeProjectsPath: String,
         managesLoopFile: Bool,
+        pauseThresholds: PauseThresholds = .defaults,
         pricing: [String: ModelPrice]
     ) {
         self.claudeProjectsPath = claudeProjectsPath
         self.managesLoopFile = managesLoopFile
+        self.pauseThresholds = pauseThresholds
         self.pricing = pricing
     }
 
@@ -35,6 +42,9 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         claudeProjectsPath = value(.claudeProjectsPath, fallback.claudeProjectsPath)
         pricing = value(.pricing, fallback.pricing)
         managesLoopFile = value(.managesLoopFile, true)
+        // Absent from every settings blob written before 0.3.0, which is
+        // exactly the case this per-field fallback exists for.
+        pauseThresholds = value(.pauseThresholds, fallback.pauseThresholds)
     }
 
     /// Explicit because `init(from:)` is custom.
@@ -42,6 +52,7 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(claudeProjectsPath, forKey: .claudeProjectsPath)
         try container.encode(managesLoopFile, forKey: .managesLoopFile)
+        try container.encode(pauseThresholds, forKey: .pauseThresholds)
         try container.encode(pricing, forKey: .pricing)
     }
 
@@ -49,6 +60,7 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         claudeProjectsPath: FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/projects").path,
         managesLoopFile: true,
+        pauseThresholds: .defaults,
         // Deliberately local estimates. Keep pricing editable.
         pricing: [
             "claude-opus": ModelPrice(inputPerMillion: 15, outputPerMillion: 75,

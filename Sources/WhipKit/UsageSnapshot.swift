@@ -106,6 +106,24 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
         return "\(Int((quotaFraction * 100).rounded()))%"
     }
 
+    /// Short form of the weekly reset instant, or nil when there is no weekly
+    /// window to reset.
+    ///
+    /// Carries its weekday unless it falls today. The 5-hour reset can be shown
+    /// as a bare "13:11" because it is always within five hours; the weekly one
+    /// is usually days out, where the same bare time reads as this afternoon and
+    /// makes a week that is nearly gone look like it refills after lunch.
+    ///
+    /// Abbreviated rather than Settings' full "Aug 13, 2026 at 13:11": a weekly
+    /// window is at most seven days ahead, so the weekday names it without
+    /// ambiguity and fits a popover row and a small widget.
+    func weeklyResetText(now: Date = .now) -> String? {
+        guard let officialWeeklyResetAt else { return nil }
+        let time = officialWeeklyResetAt.formatted(date: .omitted, time: .shortened)
+        guard !Calendar.current.isDate(officialWeeklyResetAt, inSameDayAs: now) else { return time }
+        return "\(officialWeeklyResetAt.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+    }
+
     enum QuotaAge: Codable, Equatable, Sendable {
         case live
         /// A live session with no quota windows to read — API billing.
