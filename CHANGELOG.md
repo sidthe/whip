@@ -13,8 +13,8 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
   shipped — for a release that is one day old, a permanent code path carrying
   the old identifier forward costs more than it saves
   ([#35](https://github.com/sidthe/whip/issues/35)).
-- `uninstall.sh` removes the old containers and preferences domains as well as
-  the current ones, so upgrading and then uninstalling leaves nothing behind.
+  The old container and preferences domain are simply left on disk, inert and
+  read by nothing.
 
 ### Added
 - The rest thresholds are yours to set. Whip rested at a hard-coded 85% of the

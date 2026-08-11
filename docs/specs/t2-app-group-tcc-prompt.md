@@ -28,7 +28,7 @@ Two real causes, both verified on the installed bundle.
 **1. The App Group identifier has no Team ID prefix.**
 
 ```
-project.yml:28   WHIP_APP_GROUP: group.com.arcea.Whip
+project.yml:28   WHIP_APP_GROUP: group.com.<old-prefix>.Whip
 ```
 
 Whip is **not sandboxed** — neither entitlements file contains
@@ -37,8 +37,8 @@ App Group identifier to begin with its Team ID. Ours does not. Beside a
 correctly-formed third-party container on the same machine:
 
 ```
-~/Library/Group Containers/243LU875E5.groups.com.apple.podcasts   team-prefixed
-~/Library/Group Containers/group.com.arcea.Whip                   ours
+~/Library/Group Containers/<TEAMID>.groups.com.apple.podcasts   team-prefixed
+~/Library/Group Containers/group.com.<old-prefix>.Whip                   ours
 ```
 
 Unprefixed, the container is not recognised as one the app owns, so each access
@@ -66,7 +66,7 @@ raising it too.
 
 ### The bundle identifier is renamed at the same time
 
-`com.arcea.*` carries the maintainer's surname, and it is the prefix of the App
+`com.<old-prefix>.*` carries the maintainer's surname, and it is the prefix of the App
 Group this spec is already rewriting. Renaming it later would mean charging
 users a second identity change — a second permission prompt and a second
 settings reset — for something that can be folded into this one. So the whole
@@ -74,10 +74,10 @@ prefix moves to `com.sidthe` here:
 
 | | Before | After |
 |---|---|---|
-| App | `com.arcea.Whip` | `com.sidthe.Whip` |
-| Widget | `com.arcea.Whip.Widget` | `com.sidthe.Whip.Widget` |
-| Log subsystem | `com.arcea.Whip` | `com.sidthe.Whip` |
-| App Group | `group.com.arcea.Whip` | `$(DEVELOPMENT_TEAM).group.com.sidthe.Whip` |
+| App | `com.<old-prefix>.Whip` | `com.sidthe.Whip` |
+| Widget | `com.<old-prefix>.Whip.Widget` | `com.sidthe.Whip.Widget` |
+| Log subsystem | `com.<old-prefix>.Whip` | `com.sidthe.Whip` |
+| App Group | `group.com.<old-prefix>.Whip` | `$(DEVELOPMENT_TEAM).group.com.sidthe.Whip` |
 
 `LICENSE` keeps the maintainer's name, which is what an MIT copyright line is
 for and is not affected by this.
@@ -98,18 +98,19 @@ behind a marker. It was removed for three reasons:
 - **It costs permanently.** ~70 lines plus tests, meaningful for exactly one
   version transition and dead weight forever after — and migration code is
   precisely the kind that is never deleted.
-- **It reintroduces what the rename removes.** The migration must name
-  `com.arcea.Whip` in a tracked, public file, which is the string this rename
-  exists to stop baking into the app's identity.
+- **It reintroduces what the rename removes.** The migration must name the old
+  identifier in a tracked, public file, which is the string this rename exists
+  to stop baking into the app's identity.
 
 The cost is stated in `CHANGELOG.md` instead: 0.3.0 resets settings, and anyone
 who had customised them should re-check them once. A one-line note beats a
 permanent code path for a one-day-old release.
 
-`uninstall.sh` still names the old identifiers — that is a script cleaning up
-files it put on disk under previous versions, not the app carrying its former
-identity forward, and without it those containers are orphaned on every machine
-that ever ran 0.1 or 0.2.
+`uninstall.sh` does not name the old identifiers either. It was drafted that way
+— a script cleaning up files earlier versions put on disk is a defensible place
+for them — but 0.1 and 0.2 have a single known user, whose machine is cleaned up
+by hand once. Carrying the strings forever to serve nobody is the same trade the
+migration lost.
 
 ### The group identifier becomes a build-time value
 
@@ -185,7 +186,7 @@ which is correct for a build being installed into `/Applications`.
 
 ### `Supporting/Whip.entitlements`, `Supporting/WhipWidget.entitlements`
 
-- The literal `group.com.arcea.Whip` becomes `$(WHIP_APP_GROUP)` in both.
+- The literal `group.com.<old-prefix>.Whip` becomes `$(WHIP_APP_GROUP)` in both.
 - The comment in `Whip.entitlements` is updated to point at `project.yml` as the
   single definition, rather than describing a value it no longer contains.
 
@@ -214,17 +215,17 @@ to paste).
 
 ### `docs/configuration.md`
 
-- The table at line 100 lists `group.com.arcea.Whip` and "once per signature".
+- The table at line 100 lists `group.com.<old-prefix>.Whip` and "once per signature".
   Both are now wrong. Replaced with the team-prefixed form and "once".
 
 ### Migration
 
-None required. The snapshot is rewritten every refresh, so a new container
-populates within one interval and nothing is lost. The old
-`~/Library/Group Containers/group.com.arcea.Whip` is orphaned, as is
-`group.com.arcea.ClaudeLoopMonitor` from the project's former name — both are
-noted in the docs as safe to delete, not deleted by any script. Whip does not
-remove directories it no longer understands.
+None. The snapshot is rewritten every refresh, so the new container populates
+within one interval and nothing is carried across. Settings reset — see above.
+
+The old containers and preferences domain are left on disk by this change and
+are not removed by any script. Nothing reads them, they are inert, and the one
+machine that has them is cleaned up by hand.
 
 ## Acceptance criteria
 
@@ -233,7 +234,7 @@ remove directories it no longer understands.
       after a reboot.
 - [ ] `codesign -d --entitlements -` on the installed app shows the
       team-prefixed group and **no** `get-task-allow`.
-- [ ] `~/Library/Group Containers/<TEAM>.group.com.arcea.Whip` exists and
+- [ ] `~/Library/Group Containers/<TEAM>.group.com.sidthe.Whip` exists and
       contains `usage-snapshot.json`.
 - [ ] The widget still reads what the app writes.
 - [ ] A contributor with a different Team ID builds and installs without editing
@@ -244,8 +245,8 @@ remove directories it no longer understands.
 - [ ] No tracked file contains a literal Team ID.
 - [ ] No tracked file outside `LICENSE` contains the old `com.arcea` prefix.
 - [ ] Upgrading resets settings to defaults, and `CHANGELOG.md` says so.
-- [ ] `uninstall.sh` removes both the new and the legacy container and
-      preferences domain.
+- [ ] `uninstall.sh` removes the current container and preferences domain, and
+      names no former identifier.
 
 ## Risks / open questions
 
@@ -263,5 +264,5 @@ remove directories it no longer understands.
   container path changes. Acceptable, and worth a line in the changelog so it
   does not read as the bug persisting.
 - The reporter's grant history for the old identifier stays in TCC and cannot be
-  cleaned up from here; `tccutil reset SystemPolicyAppData com.arcea.Whip` is
+  cleaned up from here; `tccutil reset SystemPolicyAppData com.<old-prefix>.Whip` is
   the manual escape hatch if the state is confusing during testing.
