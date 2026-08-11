@@ -42,8 +42,6 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         claudeProjectsPath = value(.claudeProjectsPath, fallback.claudeProjectsPath)
         pricing = value(.pricing, fallback.pricing)
         managesLoopFile = value(.managesLoopFile, true)
-        // Absent from every settings blob written before 0.3.0, which is
-        // exactly the case this per-field fallback exists for.
         pauseThresholds = value(.pauseThresholds, fallback.pauseThresholds)
     }
 
@@ -101,16 +99,8 @@ struct MonitorSettings: Codable, Equatable, Sendable {
 
     static func load(defaults store: UserDefaults = .standard) -> MonitorSettings {
         guard let data = store.data(forKey: Key.settings),
-              var settings = try? JSONDecoder().decode(MonitorSettings.self, from: data)
+              let settings = try? JSONDecoder().decode(MonitorSettings.self, from: data)
         else { return .defaults }
-
-        // Fold the original version-specific keys forward, without replacing a
-        // price the user has since customised.
-        for (legacy, current) in [("claude-sonnet-4", "claude-sonnet"), ("claude-opus-4", "claude-opus")] {
-            if let price = settings.pricing.removeValue(forKey: legacy), settings.pricing[current] == nil {
-                settings.pricing[current] = price
-            }
-        }
         return settings
     }
 

@@ -174,23 +174,11 @@ sudo xcode-select -s /Applications/Xcode.app
 `~/.claude/projects` and your repositories are never touched.
 
 
-## An old version keeps starting
+## Which build am I running?
 
-Check which build is running: **Settings → About**. It shows the version, and —
-when the running copy is not the one in Applications — where it actually is.
+**Settings → About.** It shows the version and build number, and — when the
+running copy is not the one in Applications — where it actually is. Two builds
+routinely share a version string, so the useful question is which copy.
 
-If an old build starts at login, the cause is a stale login item. Whip's
-"Start Whip at login" registers *whatever bundle is running*, so a development
-build that was launched from `.build/` or from Xcode can leave a permanent entry
-pointing into a build directory. Once that directory is deleted the entry has no
-icon and no developer name, and Whip cannot remove it — `SMAppService` can only
-unregister the bundle that is running.
-
-Remove them by hand:
-
-**System Settings → General → Login Items → Open at Login.** Delete every Whip
-entry except the one for `/Applications/Whip.app`, then confirm in Settings →
-About that the version is the one you installed.
-
-Builds from 0.3.0 onwards refuse to register a login item unless they are
-running from Applications, so this cannot accumulate again.
+A build outside Applications cannot register itself as a login item: the path it
+would register is one the next build deletes.

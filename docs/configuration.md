@@ -96,7 +96,7 @@ requires a non-sandboxed app's group identifier to begin with its team id.
 Without it the container is not recognised as one Whip owns, every access counts
 as reaching into another app's data, and the "would like to access data from
 other apps" prompt returns on **every launch** — the app works, and asks again
-forever. Whip shipped that way through 0.2.0.
+forever.
 
 Reading the container is what raises the prompt at all, so the trade-off is:
 

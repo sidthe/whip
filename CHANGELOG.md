@@ -5,6 +5,14 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+- Code and instructions that existed only for installs older than 0.4.0: a
+  price-key migration for a settings blob nobody has, and manual repair steps
+  for a stale login item no current build can create. 0.1.0–0.3.0 shipped in two
+  days and had no users; compatibility code is the kind that never gets deleted,
+  and every month it survives makes it look more load-bearing
+  ([#41](https://github.com/sidthe/whip/issues/41)).
+
 ## [0.4.0] — 2026-08-11
 
 ### Added
