@@ -53,6 +53,7 @@ struct SettingsView: View {
             loopSection
             quotaSection
             estimateSection
+            aboutSection
         }
         .formStyle(.grouped)
         // Width only. Pinning the height to 600 left the content — which
@@ -87,6 +88,11 @@ struct SettingsView: View {
                 get: { launchAtLogin.isEnabled },
                 set: { launchAtLogin.set($0) }
             ))
+            // A build outside Applications must not become a login item: the
+            // path it would register is one the next build deletes, leaving an
+            // entry with no icon that Whip cannot remove. See the About
+            // section, which says where this copy is running from.
+            .disabled(!BuildInfo.isInstalled)
             .help("""
                 While Whip is not running nothing maintains the loop file, so a                 loop left resting has nothing to switch it back when the quota                 returns.
                 """)
@@ -304,6 +310,40 @@ struct SettingsView: View {
         } footer: {
             Text("Read locally from Claude Code's transcripts, over the same 5-hour window as the quota. Affects nothing but the cost figure — never the loop. Nothing leaves this machine.")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - About
+
+    /// Which build this is, and — when it matters — which copy.
+    ///
+    /// Here rather than in the popover: the popover is a glance surface with a
+    /// fixed width and a footer already carrying four controls, and this
+    /// answers a question asked twice a year. Settings is where someone goes
+    /// *when* they are asking it.
+    private var aboutSection: some View {
+        Section {
+            LabeledContent("Version") {
+                Text(BuildInfo.displayVersion).monospacedDigit()
+            }
+            // Only when this is not the installed copy. Two builds routinely
+            // share a version string, so the useful fact is which one is
+            // running — that is what a machine with five registered copies and
+            // an old one starting at login could not answer.
+            if let location = BuildInfo.locationNote {
+                LabeledContent("Running from") {
+                    Text(location)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.head)
+                }
+            }
+        } header: {
+            Text("About")
+        } footer: {
+            if BuildInfo.locationNote != nil {
+                Text("This is not the copy in Applications. Starting it at login is turned off, because the login item would point at a directory the next build deletes.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

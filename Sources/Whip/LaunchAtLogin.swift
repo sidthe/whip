@@ -25,6 +25,21 @@ final class LaunchAtLogin: ObservableObject {
     }
 
     func set(_ enabled: Bool) {
+        // A login item is a path, and a build directory is not a durable one:
+        // `make` deletes it. Registering from there leaves an entry pointing at
+        // an app that no longer exists — no icon, no developer name, and
+        // unremovable from inside Whip, because SMAppService can only
+        // unregister the bundle that is running.
+        //
+        // The view disables the control too. This guard is here as well because
+        // a disabled control is a UI state, not an invariant.
+        guard BuildInfo.isInstalled || !enabled else {
+            failure = "Whip is running from \(BuildInfo.locationNote ?? "a build directory"), "
+                + "not from Applications. Starting that copy at login would point the login item "
+                + "at a directory the next build deletes. Install it first."
+            return
+        }
+
         do {
             if enabled {
                 // Re-registering an already-registered service throws, so the

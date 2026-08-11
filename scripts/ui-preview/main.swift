@@ -126,6 +126,10 @@ app.setActivationPolicy(.accessory)
 let output = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
 try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
+// The renderer is a command-line tool, not a bundle, so BuildInfo would
+// otherwise report "— (—)" and this process's temp directory — into the README.
+BuildInfo.preview = BuildInfo.Preview(version: "0.3.0", build: "1", location: nil)
+
 MainActor.assumeIsolated {
     let working = store {
         $0.officialUsagePercentage = 62
@@ -263,6 +267,18 @@ MainActor.assumeIsolated {
     renderFitting(SettingsView().environmentObject(unmanaged),
            width: 520,
            to: output.appendingPathComponent("settings-unmanaged.png"))
+
+    // A build running from somewhere other than Applications. Its login item
+    // would point at a directory the next `make` deletes, so the toggle is off
+    // and the About section says where this copy actually is — the state that
+    // sent someone hunting through Info.plist by hand.
+    BuildInfo.preview = BuildInfo.Preview(
+        version: "0.3.0", build: "1",
+        location: "~/Development/projects/whip/.build/xcode/Build/Products/Release")
+    renderFitting(SettingsView().environmentObject(working),
+           width: 520,
+           to: output.appendingPathComponent("settings-not-installed.png"))
+    BuildInfo.preview = BuildInfo.Preview(version: "0.3.0", build: "1", location: nil)
 
     // The widget is the surface glanced at without opening anything, so its
     // wrong states are the ones nobody notices. Both are rendered here.
