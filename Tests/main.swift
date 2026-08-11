@@ -981,7 +981,7 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 166
+let expectedChecks = 194
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")
