@@ -63,7 +63,10 @@ struct UsageEngine: Sendable {
         // percentage from a different capture than the one the loop acted on.
         let reading = OfficialRateLimitState.read(now: instant, home: home)
         let decision = LoopFileController.decide(
-            forcedRest: inputs.forcedRest, reading: reading, now: instant
+            forcedRest: inputs.forcedRest,
+            reading: reading,
+            thresholds: inputs.settings.pauseThresholds,
+            now: instant
         )
         let age = reading.age(now: instant)
 

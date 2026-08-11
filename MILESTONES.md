@@ -1,0 +1,94 @@
+# Milestones
+
+Direction and status. Every milestone is measured explicitly against the
+criteria in [`SUCCESS.md`](SUCCESS.md); [`CHANGELOG.md`](CHANGELOG.md) records
+what shipped, this file records whether it was enough.
+
+Criteria are referred to by their number in `SUCCESS.md`:
+**1** loop stops before quota · **2** never wrongly resting · **3** one glance ·
+**4** never states what it does not know · **5** fits the user's style ·
+**6** nothing leaves the machine · **7** others can run and contribute.
+
+---
+
+## M1 — It works at all · **shipped** (v0.1.0, 2026-08-10)
+
+**Scope.** Menu-bar app reading Claude Code's real quota through a statusline
+bridge; two-state management of a single global `~/.claude/loop.md`; widget;
+cost estimate.
+
+**Measured against SUCCESS.md**
+
+| | Verdict |
+|---|---|
+| 1 | **Met.** The loop rests at 85%/95% and resumes on its own. |
+| 2 | **Not met.** A rest was dropped when its reading aged out — the loop resumed into a window it had already spent. Fixed in M2. |
+| 3 | **Partly.** The 5-hour window was legible; the week was a row of text people read past. |
+| 4 | **Partly.** No invented figures, but a stale percentage could still be shown as current. |
+| 5 | **Not met.** Thresholds hard-coded; no user control at all. |
+| 6 | **Met.** No network calls. |
+| 7 | **Partly.** Buildable, but the schemes did not generate reliably. |
+
+---
+
+## M2 — Tell the truth · **shipped** (v0.2.0, 2026-08-10)
+
+**Scope.** The states where Whip was confidently wrong: a rest dropped when its
+reading aged out, a spent window reported as current after rollover, and a
+permanent red warning shown to accounts that simply have no plan quota. Plus the
+two-dial header, and OSS readiness.
+
+**Measured against SUCCESS.md**
+
+| | Verdict |
+|---|---|
+| 1 | **Met.** |
+| 2 | **Met.** A reading taken inside a running window is now a lower bound on current usage, so a rest holds until the window it named is over. This was the milestone's reason for existing. |
+| 3 | **Met.** Two dials, two timescales, each with its own figure and colour. |
+| 4 | **Met.** Rolled-over windows withhold their percentage; API-billed accounts read "No plan quota" in plain type instead of a warning about a reading that is never coming. |
+| 5 | **Not met.** Still no user control over anything that decides. |
+| 6 | **Met.** Secret/PII gate installed; home-relative paths, so no screenshot carries an account name. |
+| 7 | **Met.** Both schemes generated from `project.yml`; README, contributing and security docs in place. |
+
+**Gap carried forward.** Criterion 5 had never been addressed in any milestone.
+
+---
+
+## M3 — It fits the user · **in progress**
+
+**Scope.** Close criterion 5, and finish the "one glance" claim that M2 started.
+
+| Work | Tier | Issue | Status |
+|---|---|---|---|
+| README screenshots invisible on GitHub dark | T1 | [#28](https://github.com/sidthe/whip/issues/28) | in review ([#30](https://github.com/sidthe/whip/pull/30)) |
+| User-configurable rest thresholds | T2 | [#29](https://github.com/sidthe/whip/issues/29) | in review ([#32](https://github.com/sidthe/whip/pull/32)) |
+| `loop.md` states the rule, not just the measurement | T2 | [#29](https://github.com/sidthe/whip/issues/29) | in review ([#32](https://github.com/sidthe/whip/pull/32)) |
+| Weekly reset time in the popover and widget | T1 | [#31](https://github.com/sidthe/whip/issues/31) | in review ([#32](https://github.com/sidthe/whip/pull/32)) |
+
+**Measured against SUCCESS.md** — provisional until merged.
+
+| | Verdict |
+|---|---|
+| 3 | **Improves.** The week had a percentage but no horizon, so "58% of the week" could not be read — two hours and five days are different situations. Both glanceable surfaces now carry the reset. |
+| 4 | **Improves.** The popover's rings warned at fixed thresholds while the loop rested at the user's — a ring promising something the loop no longer did. The tints now track the configured values. |
+| 5 | **Closes the gap.** Both thresholds are user-set and independent, clamped to 10–100 so a hand-edited settings file cannot produce a loop that never works again. `loop.md` states the rule it is enforcing, so the agent can see what it was rested for. |
+| 7 | **Improves.** The README's screenshots were transparent light-mode renders that vanished on GitHub dark, showing two floating rings to roughly half of readers. |
+
+**Open at the end of M3**
+
+- Criterion 1 is still measured only against Claude Code's own reported
+  percentages. Whip has no independent check that a rest actually prevented an
+  exhausted window.
+- The hold limits (`fiveHourHoldLimit`, `weeklyHoldLimit`) remain deliberately
+  non-configurable. They are properties of the windows, not preferences, and a
+  user-set value would let the M2 defect be configured back into existence.
+
+---
+
+## Not scheduled
+
+- Notifying the user when the loop rests or resumes.
+- A history view — what the loop did over the last week.
+
+Both are additive and neither closes a `SUCCESS.md` gap, so they wait until one
+does.

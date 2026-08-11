@@ -236,6 +236,34 @@ MainActor.assumeIsolated {
            width: 520,
            to: output.appendingPathComponent("settings-holding.png"))
 
+    // Thresholds the user has moved off the defaults, and a loop file Whip has
+    // been told not to manage — the state where the sliders are inert and have
+    // to look it. Neither is reachable from the default fixtures, and an
+    // unrendered disabled state is one nobody has ever actually looked at.
+    let customised = store {
+        $0.officialUsagePercentage = 62
+        $0.officialWeeklyUsagePercentage = 36
+        $0.officialWeeklyResetAt = Date().addingTimeInterval(180_000)
+        $0.loopState = .active
+        $0.loopStateReason = "5-hour quota at 62% — working"
+        $0.quotaAge = .live
+    }
+    customised.previewSettings.pauseThresholds = PauseThresholds(fiveHour: 70, weekly: 40)
+    renderFitting(SettingsView().environmentObject(customised),
+           width: 520,
+           to: output.appendingPathComponent("settings-custom-thresholds.png"))
+
+    let unmanaged = store {
+        $0.officialUsagePercentage = 62
+        $0.loopState = .unmanaged
+        $0.loopStateReason = "Whip is not managing the loop file"
+        $0.quotaAge = .live
+    }
+    unmanaged.previewSettings.managesLoopFile = false
+    renderFitting(SettingsView().environmentObject(unmanaged),
+           width: 520,
+           to: output.appendingPathComponent("settings-unmanaged.png"))
+
     // The widget is the surface glanced at without opening anything, so its
     // wrong states are the ones nobody notices. Both are rendered here.
     render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: working.snapshot)),

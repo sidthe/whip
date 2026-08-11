@@ -5,6 +5,30 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- The rest thresholds are yours to set. Whip rested at a hard-coded 85% of the
+  5-hour window and 95% of the week — one opinion about one working style, shown
+  in Settings and impossible to change. Both are now sliders, fully independent,
+  anywhere from 10% to 100%. The popover's rings warn at the configured values
+  too, so a ring can no longer promise something the loop has stopped doing
+  ([#29](https://github.com/sidthe/whip/issues/29)).
+- `~/.claude/loop.md` states the rule it is enforcing and not just the
+  measurement that tripped it. Claude could see that it had been rested without
+  seeing what for, which makes a rest at 60% look arbitrary from the inside.
+  Omitted where no threshold was consulted — a forced rest, or an account with
+  no window the rule could ever fire on
+  ([#29](https://github.com/sidthe/whip/issues/29)).
+- The weekly window shows when it resets, in the popover and in the widget.
+  "58% of the week" cannot be read without knowing whether it refills in two
+  hours or in five days ([#31](https://github.com/sidthe/whip/issues/31)).
+
+### Fixed
+- The README's screenshots are visible on GitHub's dark theme. They were
+  transparent light-mode renders, so their near-black text composited onto a
+  near-black page and disappeared — leaving two coloured rings floating on their
+  own for roughly half of readers. Every state is now rendered in both
+  appearances ([#28](https://github.com/sidthe/whip/issues/28)).
+
 ## [0.2.0] — 2026-08-10
 
 ### Added

@@ -57,6 +57,15 @@ struct WhipWidgetView: View {
                 Text(quota(snapshot))
                     .font(.title3).monospacedDigit()
 
+                // The week, with its horizon attached. Omitted entirely rather
+                // than dashed when there is no weekly window — an API-billed
+                // account has no week to show, and an empty row states a fact
+                // that does not exist.
+                if let weekly = weeklyLine(snapshot) {
+                    Text(weekly).font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+
                 // The one surface glanced at without opening anything must not
                 // present a frozen number as current.
                 if let caption = staleness(snapshot) {
@@ -85,6 +94,15 @@ struct WhipWidgetView: View {
         case .rolledOver: "New window"
         case .live, .stale, .missing: "quota unknown"
         }
+    }
+
+    /// "Week 58% · Thu 13:11". Both halves or neither: a percentage without its
+    /// reset is the ambiguity this line exists to remove, and a reset without a
+    /// percentage is a date with nothing to measure it against.
+    private func weeklyLine(_ snapshot: UsageSnapshot) -> String? {
+        guard let fraction = snapshot.weeklyFraction,
+              let reset = snapshot.weeklyResetText() else { return nil }
+        return "Week \(Int((fraction * 100).rounded()))% · \(reset)"
     }
 
     private func staleness(_ snapshot: UsageSnapshot) -> String? {

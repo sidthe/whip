@@ -43,6 +43,10 @@ private struct WindowBringsItselfForward: NSViewRepresentable {
 struct SettingsView: View {
     @EnvironmentObject private var store: UsageStore
     @StateObject private var launchAtLogin = LaunchAtLogin()
+    /// In-flight slider positions, keyed by row title, held only while a drag
+    /// is in progress. Without this the slider reads back from settings that
+    /// have not been written yet and springs back under the pointer.
+    @State private var draft: [String: Double] = [:]
 
     var body: some View {
         Form {
@@ -102,6 +106,18 @@ struct SettingsView: View {
                 off to leave the file completely alone.
                 """)
 
+            thresholdSlider(
+                "5-hour threshold",
+                value: store.settings.pauseThresholds.fiveHour,
+                help: "How much of the 5-hour window the loop may spend before Whip rests it."
+            ) { store.setPauseThreshold(fiveHour: $0) }
+
+            thresholdSlider(
+                "Weekly threshold",
+                value: store.settings.pauseThresholds.weekly,
+                help: "Independent of the 5-hour threshold — a lower weekly one keeps the rest of the week for you."
+            ) { store.setPauseThreshold(weekly: $0) }
+
             LabeledContent("File") {
                 HStack(spacing: 6) {
                     // Abbreviated, like the transcripts row beneath it. The
@@ -144,9 +160,62 @@ struct SettingsView: View {
             // to keep.
             Text(store.snapshot.hasNoPlanQuota
                  ? "There is no quota window to rest for on this account, so the loop keeps working. The menu-bar switch forces resting regardless."
-                 : "Rests at \(Int(LoopFileController.fiveHourPauseThreshold))% of the 5-hour quota or \(Int(LoopFileController.weeklyPauseThreshold))% of the weekly one, until that window resets. The menu-bar switch forces resting regardless.")
+                 : "Rests at \(Int(store.settings.pauseThresholds.fiveHour))% of the 5-hour quota or \(Int(store.settings.pauseThresholds.weekly))% of the weekly one, until that window resets. Whichever comes first; the two are independent. The menu-bar switch forces resting regardless.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    /// One threshold row: a slider with its value beside it.
+    ///
+    /// A slider rather than a text field — a typo in a field silently changes
+    /// when the loop rests — and rather than a stepper, which needs eighteen
+    /// clicks to cross the useful range. The figure is printed alongside
+    /// because a slider alone cannot say "85".
+    ///
+    /// The write is gated on `onEditingChanged`, so a drag does not save
+    /// settings and rewrite loop.md on every intermediate frame.
+    @ViewBuilder
+    private func thresholdSlider(
+        _ title: String,
+        value: Double,
+        help: String,
+        onCommit: @escaping (Double) -> Void
+    ) -> some View {
+        let enabled = store.settings.managesLoopFile
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                Slider(
+                    value: Binding(get: { draft[title] ?? value },
+                                   set: { draft[title] = $0 }),
+                    in: PauseThresholds.range,
+                    step: 5,
+                    onEditingChanged: { editing in
+                        guard !editing, let settled = draft[title] else { return }
+                        draft[title] = nil
+                        onCommit(settled)
+                    }
+                )
+                .frame(width: 140)
+                Text("\(Int(draft[title] ?? value))%")
+                    .monospacedDigit()
+                    .frame(width: 38, alignment: .trailing)
+            }
+        }
+        // Thresholds decide nothing while Whip is not writing the file, and a
+        // live control that changes nothing is a lie about what the app does.
+        //
+        // Deliberately NOT disabled for an account with no plan quota, unlike
+        // the footer sentence above. The setting is persistent and would govern
+        // the moment such an account had a window; blocking it would stop
+        // someone configuring Whip before the thing it configures exists.
+        .disabled(!enabled)
+        // .disabled alone stops the row working without making it look
+        // stopped: LabeledContent does not dim its label, and neither the
+        // percentage Text nor the Slider's knob visibly change. Rendering the
+        // unmanaged state is what showed that — an inert control at full
+        // contrast beside a greyed-out "Write now" reads as a bug in the app.
+        .opacity(enabled ? 1 : 0.4)
+        .help(help)
     }
 
     // MARK: - Quota

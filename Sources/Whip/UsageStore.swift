@@ -14,6 +14,13 @@ final class UsageStore: ObservableObject {
         set { snapshot = newValue }
     }
     @Published private(set) var settings = MonitorSettings.load()
+    /// Same purpose as `previewSnapshot`: the renderer needs to draw states the
+    /// running app reaches only with particular settings — a custom threshold,
+    /// or the loop file left unmanaged — without touching real preferences.
+    var previewSettings: MonitorSettings {
+        get { settings }
+        set { settings = newValue }
+    }
     /// The transcript estimate failed. Cosmetic — quota and the loop still work.
     @Published private(set) var estimateError: String?
     /// Maintaining the loop file failed. Reported separately because it is the
@@ -202,6 +209,20 @@ final class UsageStore: ObservableObject {
         saveSettings(updated)
     }
 
+    /// One threshold at a time, since the two sliders are independent.
+    ///
+    /// `saveSettings` refreshes, and the refresh is what rewrites loop.md — so
+    /// lowering a threshold below current usage rests the loop within the poll
+    /// interval rather than at some unpredictable later point.
+    func setPauseThreshold(fiveHour: Double? = nil, weekly: Double? = nil) {
+        var updated = settings
+        updated.pauseThresholds = PauseThresholds(
+            fiveHour: fiveHour ?? settings.pauseThresholds.fiveHour,
+            weekly: weekly ?? settings.pauseThresholds.weekly
+        )
+        saveSettings(updated)
+    }
+
     func saveSettings(_ newSettings: MonitorSettings) {
         let pathChanged = newSettings.claudeProjectsPath != settings.claudeProjectsPath
         settings = newSettings
@@ -216,7 +237,11 @@ final class UsageStore: ObservableObject {
             // the scheduled one — including holding a rest through a window
             // whose last measurement has gone stale.
             let reading = OfficialRateLimitState.read()
-            let decision = LoopFileController.decide(forcedRest: forcedRest, reading: reading)
+            let decision = LoopFileController.decide(
+                forcedRest: forcedRest,
+                reading: reading,
+                thresholds: settings.pauseThresholds
+            )
             do {
                 let changed = try LoopFileController.write(
                     decision, resumeAt: reading.state?.fiveHourResetAt)
