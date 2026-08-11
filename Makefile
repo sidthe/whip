@@ -33,7 +33,7 @@ build: project ## Build the app (Release)
 	xcodebuild build -project Whip.xcodeproj -scheme Whip \
 		-configuration Release -destination 'platform=macOS' \
 		-derivedDataPath $(DERIVED) \
-		CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" -quiet
+		CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" WHIP_APP_GROUP="" -quiet
 	@echo "built $(APP)"
 
 .PHONY: run

@@ -5,6 +5,17 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **The bundle identifier is now `com.sidthe.Whip`.** A bundle identifier is an
+  identity, so this is effectively a new app to macOS: **settings reset to their
+  defaults on upgrade**, and anyone who had customised their thresholds,
+  transcripts path or price table should set them again once. No migration is
+  shipped — for a release that is one day old, a permanent code path carrying
+  the old identifier forward costs more than it saves
+  ([#35](https://github.com/sidthe/whip/issues/35)).
+  The old container and preferences domain are simply left on disk, inert and
+  read by nothing.
+
 ### Added
 - The rest thresholds are yours to set. Whip rested at a hard-coded 85% of the
   5-hour window and 95% of the week — one opinion about one working style, shown
@@ -23,6 +34,17 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
   hours or in five days ([#31](https://github.com/sidthe/whip/issues/31)).
 
 ### Fixed
+- **Whip no longer asks "would like to access data from other apps" on every
+  launch.** Two causes, both in the build configuration. Whip is not sandboxed,
+  and macOS requires a non-sandboxed app's App Group identifier to begin with
+  its team id — ours did not, so the container was never recognised as one Whip
+  owned and every access counted as reaching into another app's data. The
+  installed build also carried `get-task-allow`, the debug entitlement, and
+  macOS will not hold a permission grant for a binary that can be attached to.
+  The group is now derived as `$(DEVELOPMENT_TEAM).group.com.sidthe.Whip`, and
+  Release builds no longer carry the debug entitlement. Measured before and
+  after: four `SystemPolicyAppData` requests became none across three launches
+  ([#35](https://github.com/sidthe/whip/issues/35)).
 - The README's screenshots are visible on GitHub's dark theme. They were
   transparent light-mode renders, so their near-black text composited onto a
   near-black page and disappeared — leaving two coloured rings floating on their

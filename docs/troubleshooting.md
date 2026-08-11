@@ -76,7 +76,7 @@ env | grep -c -E '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN)='
 
 ```bash
 head -6 ~/.claude/loop.md              # what does it currently say?
-log show --last 1h --predicate 'subsystem == "com.arcea.Whip"' --info
+log show --last 1h --predicate 'subsystem == "com.sidthe.Whip"' --info
 ```
 
 Then check, in order:

@@ -82,27 +82,42 @@ hatch when one project needs different rules.
 ## The App Group and the widget
 
 The widget is sandboxed, so it can only read the app's data through a shared
-App Group container. Whip ships **with a group configured** (`group.com.arcea.Whip`), because
-without one the widget can only ever show a placeholder.
+App Group container. Whip ships **with a group configured**, because without one
+the widget can only ever show a placeholder.
 
-The cost is the macOS "would like to access data from other apps" prompt.
-It is keyed to the **code signature**, so:
+The identifier is derived, not literal:
 
-| | Prompt |
-|---|---|
-| An installed, signed build | once |
-| Rebuilding during development | every build, because the signature changes each time |
+```
+WHIP_APP_GROUP: $(DEVELOPMENT_TEAM).group.com.sidthe.Whip
+```
 
-Trade-off:
+**The team id prefix is load-bearing.** Whip is not sandboxed, and macOS
+requires a non-sandboxed app's group identifier to begin with its team id.
+Without it the container is not recognised as one Whip owns, every access counts
+as reaching into another app's data, and the "would like to access data from
+other apps" prompt returns on **every launch** — the app works, and asks again
+forever. Whip shipped that way through 0.2.0.
+
+Reading the container is what raises the prompt at all, so the trade-off is:
 
 | `WHIP_APP_GROUP` | Widget | Prompt |
 |---|---|---|
-| `group.com.arcea.Whip` (default) | live data | once per signature |
+| `$(DEVELOPMENT_TEAM).group.com.sidthe.Whip` (default) | live data | once |
 | empty | placeholder only | never |
 
-To use your own group, set it in `project.yml` under
-`settings.base.WHIP_APP_GROUP` **and** in both files under `Supporting/`, then
-`xcodegen generate`. To turn it off entirely, clear all three.
+`install.sh` passes the value for you: your team id when it finds a signing
+identity, and empty when it does not — a build with no team cannot form a valid
+group identifier, so it gets none rather than a broken one.
+
+To use your own group, set `settings.base.WHIP_APP_GROUP` in `project.yml` and
+run `xcodegen generate`. The two files under `Supporting/` reference
+`$(WHIP_APP_GROUP)` and do not need editing. To turn it off entirely, set it to
+`""`.
+
+Installed builds also set `CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO`, which keeps
+the `get-task-allow` debug entitlement out of them. macOS will not hold a
+permission grant for a binary that can be attached to by a debugger, so leaving
+it in brings the prompt back regardless of the group identifier.
 
 ## Environment
 

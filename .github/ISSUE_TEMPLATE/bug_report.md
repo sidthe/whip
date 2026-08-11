@@ -19,7 +19,7 @@ head -6 ~/.claude/loop.md
 
 **Logs** — Whip logs every loop-state transition:
 ```
-log show --last 30m --predicate 'subsystem == "com.arcea.Whip"' --info
+log show --last 30m --predicate 'subsystem == "com.sidthe.Whip"' --info
 ```
 
 **Anything else**

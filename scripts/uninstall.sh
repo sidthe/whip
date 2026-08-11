@@ -98,11 +98,16 @@ fi
 
 say "Removing application state"
 remove "$HOME/Library/Application Support/Whip"
-remove "$HOME/Library/Group Containers/group.com.arcea.Whip"
+# The group container is team-prefixed, and the team id is not known here, so
+# every container matching the suffix is removed rather than one exact path.
+for container in "$HOME/Library/Group Containers/"*group.com.sidthe.Whip; do
+  [[ -e $container ]] && remove "$container"
+done
+
 if ((DRY_RUN)); then
-  echo "  would run: defaults delete com.arcea.Whip"
+  echo "  would run: defaults delete com.sidthe.Whip"
 else
-  defaults delete com.arcea.Whip 2>/dev/null && echo "  removed preferences" || true
+  defaults delete com.sidthe.Whip 2>/dev/null && echo "  removed preferences" || true
 fi
 
 # Opt-in, because the file may be one the user wrote themselves — and even a

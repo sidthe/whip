@@ -3,14 +3,16 @@
 <plist version="1.0">
 <dict>
 	<!--
-		Shared container for the widget. Must match WHIP_APP_GROUP in
-		project.yml. Remove both to build without the App Group: the widget
-		then shows a placeholder, and the macOS "access data from other apps"
-		prompt never appears. See docs/configuration.md.
+		Shared container for the widget. The value is WHIP_APP_GROUP from
+		project.yml, which is where it is defined and explained — this file
+		used to repeat the literal, and the two drifted. Set WHIP_APP_GROUP to
+		"" to build without the App Group: the widget then shows a
+		placeholder, and the macOS "access data from other apps" prompt never
+		appears. See docs/configuration.md.
 	-->
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.arcea.Whip</string>
+		<string>$(WHIP_APP_GROUP)</string>
 	</array>
 </dict>
 </plist>

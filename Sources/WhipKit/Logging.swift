@@ -6,9 +6,9 @@ import OSLog
 ///
 /// Stream it with:
 ///
-///     log stream --predicate 'subsystem == "com.arcea.Whip"' --info
+///     log stream --predicate 'subsystem == "com.sidthe.Whip"' --info
 enum Log {
-    private static let subsystem = "com.arcea.Whip"
+    private static let subsystem = "com.sidthe.Whip"
 
     /// Loop-state transitions. The audit trail — logged at `.notice` so it
     /// survives in the system log without the user enabling anything.
