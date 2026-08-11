@@ -179,14 +179,14 @@ if let partial = try? JSONDecoder().decode(
     fail("a partial thresholds object decodes")
 }
 
-// The regression MonitorSettings.init(from:) exists for: a settings blob from
-// before thresholds existed must load them as defaults and keep everything else.
-if let legacy = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","managesLoopFile":false}"#) {
-    equal(legacy.pauseThresholds, PauseThresholds.defaults,
-          "a 0.2.0 settings blob loads the default thresholds")
-    equal(legacy.managesLoopFile, false, "and does not lose the settings it did carry")
+// The regression MonitorSettings.init(from:) exists for: one absent key must
+// not revert the settings that are present.
+if let partial = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","managesLoopFile":false}"#) {
+    equal(partial.pauseThresholds, PauseThresholds.defaults,
+          "a settings object with no thresholds key gets the defaults")
+    equal(partial.managesLoopFile, false, "and does not lose the settings it did carry")
 } else {
-    fail("a pre-thresholds settings blob decodes")
+    fail("a settings object without thresholds decodes")
 }
 
 var customised = MonitorSettings.defaults
