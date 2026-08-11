@@ -77,6 +77,17 @@ two-dial header, and OSS readiness.
 
 | 6 | **Improves.** The bundle identifier no longer carries the maintainer's surname, and the app stopped asking for a file-access permission it could never keep — measured as four `SystemPolicyAppData` requests becoming none across three launches. |
 
+**Follow-up, shipped in 0.4.0.** Investigating "I reinstalled and still have the
+old version" found five registered copies of the app and two enabled login items
+pointing at development builds. Whip could not say which build it was, and its
+own login-at-login toggle was what created the mess — it registers whatever
+bundle is running, so one flip while running from `.build/` pins a login item to
+a directory the next build deletes. Settings now names the running build and its
+location, and the toggle refuses any copy outside Applications
+([#38](https://github.com/sidthe/whip/issues/38)). Counts against criterion 4:
+an app that cannot say what it is cannot claim it never states what it does not
+know.
+
 **Open at the end of M3**
 
 - Criterion 1 is still measured only against Claude Code's own reported

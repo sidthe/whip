@@ -5,6 +5,8 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-08-11
+
 ### Added
 - **Settings shows which build is running.** A new About section carries the
   version and build number, and — when the running copy is not the one in
@@ -144,7 +146,8 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 - Settings decoded all-or-nothing: one missing key reset every setting to its
   default.
 
-[Unreleased]: https://github.com/sidthe/whip/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/sidthe/whip/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/sidthe/whip/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sidthe/whip/releases/tag/v0.3.0
 [0.2.0]: https://github.com/sidthe/whip/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sidthe/whip/releases/tag/v0.1.0
