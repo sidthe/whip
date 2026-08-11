@@ -8,8 +8,16 @@ import Foundation
 /// `containerURL(forSecurityApplicationGroupIdentifier:)` touches
 /// `~/Library/Group Containers`, which macOS 14+ protects behind the
 /// `SystemPolicyAppData` TCC service — the "would like to access data from
-/// other apps" dialog. It appears on every build whose signature has changed,
-/// which during development is every build.
+/// other apps" dialog.
+///
+/// This used to say the dialog appears "on every build whose signature has
+/// changed", which was wrong and hid a real defect for a release: it returned
+/// on every *launch*. Whip is not sandboxed, and macOS requires a
+/// non-sandboxed app's group identifier to begin with its team id; ours did
+/// not, so the container was never recognised as one this app owned. The
+/// installed build also carried `get-task-allow`, and TCC will not hold a
+/// grant for a binary that can be attached to. Both are fixed in the build
+/// configuration — see project.yml, and docs/specs/t2-app-group-tcc-prompt.md.
 ///
 /// So the group is opt-in. Unless a group identifier is configured in
 /// Info.plist, neither the app nor the widget asks for the container at all,

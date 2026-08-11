@@ -4,7 +4,7 @@ name: Whip
 # blocks below. XcodeGen overwrites those files on every run, so edit them
 # here — anything hand-written in the plist is lost at the next generate.
 options:
-  bundleIdPrefix: com.arcea
+  bundleIdPrefix: com.sidthe
   deploymentTarget:
     macOS: "13.0"
 
@@ -21,11 +21,31 @@ settings:
     # only way it can read what the app writes. Without one the widget can only
     # ever show a placeholder.
     #
-    # The cost is the macOS "would like to access data from other apps" prompt,
-    # which is keyed to the code signature: once for an installed signed build,
-    # but on every rebuild during development. Set this to "" to trade the
-    # widget away and never see the prompt. See docs/configuration.md.
-    WHIP_APP_GROUP: group.com.arcea.Whip
+    # The team id prefix is not decoration. Whip is not sandboxed, and macOS
+    # requires a non-sandboxed app's group identifier to begin with its team id
+    # — without it the container is not recognised as one this app owns, every
+    # access is judged as reaching into another app's data, and the "would like
+    # to access data from other apps" prompt returns on every single launch.
+    #
+    # Derived rather than literal because the team id differs per contributor.
+    # A build with no team expands this to a leading dot, so install.sh passes
+    # the value explicitly and passes "" when it has no team — which turns the
+    # group off entirely rather than asking for one that cannot work.
+    #
+    # Set this to "" to trade the widget away and never see the prompt.
+    # See docs/configuration.md.
+    WHIP_APP_GROUP: $(DEVELOPMENT_TEAM).group.com.sidthe.Whip
+
+  configs:
+    # No get-task-allow in anything we install. It is the debug entitlement,
+    # injected automatically when signing with a development identity, and TCC
+    # will not hold a permission grant for a binary that can be attached to —
+    # which is the other half of why the prompt returned on every launch.
+    #
+    # Release only. Stripping it from Debug too would mean Xcode could no
+    # longer attach to a running build, which is the entitlement's actual job.
+    Release:
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
 
 # Declared, not left to Xcode.
 #
@@ -90,7 +110,7 @@ targets:
         WhipAppGroupIdentifier: $(WHIP_APP_GROUP)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.arcea.Whip
+        PRODUCT_BUNDLE_IDENTIFIER: com.sidthe.Whip
         PRODUCT_NAME: Whip
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -120,7 +140,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.arcea.Whip.Widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.sidthe.Whip.Widget
         PRODUCT_NAME: Whip Widget
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Supporting/WhipWidget.entitlements

@@ -134,8 +134,9 @@ if ((SIGNED)); then
     fi
   else
     warn "No Apple Development identity found. Building unsigned — the app will
-       work, but the widget cannot be registered or read any data. Open Xcode,
-       sign in under Settings → Accounts, then re-run this script."
+       work, but there is no App Group without a team id, so the widget shows a
+       placeholder. Nothing prompts for permission either. Open Xcode, sign in
+       under Settings → Accounts, then re-run this script."
     SIGNED=0
   fi
 fi
@@ -143,6 +144,10 @@ fi
 say "Building Whip (Release)"
 build_dir="$repo_root/.build/xcode"
 if ((SIGNED)); then
+  # The group id is passed rather than left to project.yml's default, which
+  # derives it from DEVELOPMENT_TEAM. Passing it keeps the two paths symmetric
+  # with the unsigned one below, where there is no team and the default would
+  # expand to a leading dot — an identifier no app can own.
   run xcodebuild build \
     -project Whip.xcodeproj \
     -scheme Whip \
@@ -152,8 +157,13 @@ if ((SIGNED)); then
     -allowProvisioningUpdates \
     CODE_SIGN_STYLE=Automatic \
     DEVELOPMENT_TEAM="$team" \
+    WHIP_APP_GROUP="$team.group.com.sidthe.Whip" \
     -quiet
 else
+  # Empty on purpose. With no team there can be no valid group identifier, so
+  # the app is built without one at all: it falls back to its own Application
+  # Support directory, the widget shows a placeholder, and no permission
+  # prompt can occur. Better than asking for a container that cannot work.
   run xcodebuild build \
     -project Whip.xcodeproj \
     -scheme Whip \
@@ -162,6 +172,7 @@ else
     -derivedDataPath "$build_dir" \
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGN_IDENTITY="" \
+    WHIP_APP_GROUP="" \
     -quiet
 fi
 

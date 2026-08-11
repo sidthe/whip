@@ -98,12 +98,25 @@ fi
 
 say "Removing application state"
 remove "$HOME/Library/Application Support/Whip"
+# The group container is team-prefixed, and the team id is not known here, so
+# every container matching the suffix is removed rather than one exact path.
+for container in "$HOME/Library/Group Containers/"*group.com.sidthe.Whip; do
+  [[ -e $container ]] && remove "$container"
+done
+
+# Identifiers Whip used before the rename. Left behind by an upgrade — it
+# migrates the settings out and deliberately does not delete the source — so
+# uninstall is the thing that has to clean them up.
 remove "$HOME/Library/Group Containers/group.com.arcea.Whip"
-if ((DRY_RUN)); then
-  echo "  would run: defaults delete com.arcea.Whip"
-else
-  defaults delete com.arcea.Whip 2>/dev/null && echo "  removed preferences" || true
-fi
+remove "$HOME/Library/Group Containers/group.com.arcea.ClaudeLoopMonitor"
+
+for domain in com.sidthe.Whip com.arcea.Whip; do
+  if ((DRY_RUN)); then
+    echo "  would run: defaults delete $domain"
+  else
+    defaults delete "$domain" 2>/dev/null && echo "  removed preferences ($domain)" || true
+  fi
+done
 
 # Opt-in, because the file may be one the user wrote themselves — and even a
 # Whip-written one is harmless to leave behind.
