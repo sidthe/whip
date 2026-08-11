@@ -7,17 +7,45 @@ import SwiftUI
 //
 //   ./scripts/render-ui.sh <output-directory>
 
+/// The two appearances every view is rendered in, and the filename suffix each
+/// one gets. The dark variant exists because the README's screenshots used to
+/// be transparent light-mode renders: on GitHub's dark theme they composited
+/// near-black text onto a near-black page and vanished, leaving only the two
+/// coloured rings visible.
+let appearances: [(name: NSAppearance.Name, suffix: String)] = [
+    (.aqua, ""),
+    (.darkAqua, "-dark"),
+]
+
+extension URL {
+    /// `popover-working.png` + `-dark` -> `popover-working-dark.png`.
+    func suffixed(_ suffix: String) -> URL {
+        guard !suffix.isEmpty else { return self }
+        let base = deletingPathExtension().lastPathComponent
+        return deletingLastPathComponent()
+            .appendingPathComponent(base + suffix)
+            .appendingPathExtension(pathExtension)
+    }
+}
+
 /// Draws through a real NSHostingView in an offscreen window.
 ///
 /// ImageRenderer cannot draw AppKit-backed controls — a grouped Form comes out
 /// blank and Toggles come out as placeholder blocks — so the real view
 /// hierarchy is laid out and asked to cache its display instead.
+///
+/// The background is painted here rather than at the call sites. It was a
+/// per-call-site detail once, three widget renders remembered it and the six
+/// README-bound ones did not, and the ones that forgot are the ones that
+/// shipped broken.
 @MainActor
-func render(_ view: some View, size: CGSize, to url: URL) {
+func renderOnce(_ view: some View, size: CGSize, appearance: NSAppearance.Name, to url: URL) {
     let hosting = NSHostingView(rootView: AnyView(
         view.frame(width: size.width, height: size.height)
+            .background(Color(nsColor: .windowBackgroundColor))
     ))
     hosting.frame = CGRect(origin: .zero, size: size)
+    hosting.appearance = NSAppearance(named: appearance)
 
     let window = NSWindow(
         contentRect: hosting.frame,
@@ -25,6 +53,7 @@ func render(_ view: some View, size: CGSize, to url: URL) {
         backing: .buffered,
         defer: false
     )
+    window.appearance = NSAppearance(named: appearance)
     window.contentView = hosting
     window.orderFront(nil)
 
@@ -47,16 +76,35 @@ func render(_ view: some View, size: CGSize, to url: URL) {
     print("wrote \(url.lastPathComponent)")
 }
 
+/// Writes one PNG per appearance, so no screenshot can exist in only one theme.
+@MainActor
+func render(_ view: some View, size: CGSize, to url: URL) {
+    for (name, suffix) in appearances {
+        renderOnce(view, size: size, appearance: name, to: url.suffixed(suffix))
+    }
+}
+
 /// Renders at the view's own height rather than a guessed one.
 ///
 /// The fixed heights this started with left a band of empty space above and
 /// below every popover — invisible in review, obvious once a render was pasted
 /// into the README as a screenshot.
+///
+/// Measured per appearance: light and dark can resolve different text metrics,
+/// and sharing one height would clip the taller of the two.
 @MainActor
 func renderFitting(_ view: some View, width: CGFloat, to url: URL) {
-    let probe = NSHostingView(rootView: AnyView(view.frame(width: width)))
-    probe.layoutSubtreeIfNeeded()
-    render(view, size: CGSize(width: width, height: max(probe.fittingSize.height, 80)), to: url)
+    for (name, suffix) in appearances {
+        let probe = NSHostingView(rootView: AnyView(view.frame(width: width)))
+        probe.appearance = NSAppearance(named: name)
+        probe.layoutSubtreeIfNeeded()
+        renderOnce(
+            view,
+            size: CGSize(width: width, height: max(probe.fittingSize.height, 80)),
+            appearance: name,
+            to: url.suffixed(suffix)
+        )
+    }
 }
 
 @MainActor
@@ -190,16 +238,13 @@ MainActor.assumeIsolated {
 
     // The widget is the surface glanced at without opening anything, so its
     // wrong states are the ones nobody notices. Both are rendered here.
-    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: working.snapshot))
-            .background(Color(nsColor: .windowBackgroundColor)),
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: working.snapshot)),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-working.png"))
-    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: noQuota.snapshot))
-            .background(Color(nsColor: .windowBackgroundColor)),
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: noQuota.snapshot)),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-no-quota.png"))
-    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: rolledOver.snapshot))
-            .background(Color(nsColor: .windowBackgroundColor)),
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: rolledOver.snapshot)),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-rolled-over.png"))
 }
