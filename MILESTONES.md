@@ -54,18 +54,19 @@ two-dial header, and OSS readiness.
 
 ---
 
-## M3 — It fits the user · **in progress**
+## M3 — It fits the user · **shipped** (v0.3.0, 2026-08-11)
 
 **Scope.** Close criterion 5, and finish the "one glance" claim that M2 started.
 
 | Work | Tier | Issue | Status |
 |---|---|---|---|
-| README screenshots invisible on GitHub dark | T1 | [#28](https://github.com/sidthe/whip/issues/28) | in review ([#30](https://github.com/sidthe/whip/pull/30)) |
-| User-configurable rest thresholds | T2 | [#29](https://github.com/sidthe/whip/issues/29) | in review ([#32](https://github.com/sidthe/whip/pull/32)) |
-| `loop.md` states the rule, not just the measurement | T2 | [#29](https://github.com/sidthe/whip/issues/29) | in review ([#32](https://github.com/sidthe/whip/pull/32)) |
-| Weekly reset time in the popover and widget | T1 | [#31](https://github.com/sidthe/whip/issues/31) | in review ([#32](https://github.com/sidthe/whip/pull/32)) |
+| README screenshots invisible on GitHub dark | T1 | [#28](https://github.com/sidthe/whip/issues/28) | shipped ([#30](https://github.com/sidthe/whip/pull/30)) |
+| User-configurable rest thresholds | T2 | [#29](https://github.com/sidthe/whip/issues/29) | shipped ([#32](https://github.com/sidthe/whip/pull/32)) |
+| `loop.md` states the rule, not just the measurement | T2 | [#29](https://github.com/sidthe/whip/issues/29) | shipped ([#32](https://github.com/sidthe/whip/pull/32)) |
+| Weekly reset time in the popover and widget | T1 | [#31](https://github.com/sidthe/whip/issues/31) | shipped ([#32](https://github.com/sidthe/whip/pull/32)) |
+| Permission prompt on every launch | T2 | [#35](https://github.com/sidthe/whip/issues/35) | shipped ([#36](https://github.com/sidthe/whip/pull/36)) |
 
-**Measured against SUCCESS.md** — provisional until merged.
+**Measured against SUCCESS.md**
 
 | | Verdict |
 |---|---|
@@ -73,6 +74,8 @@ two-dial header, and OSS readiness.
 | 4 | **Improves.** The popover's rings warned at fixed thresholds while the loop rested at the user's — a ring promising something the loop no longer did. The tints now track the configured values. |
 | 5 | **Closes the gap.** Both thresholds are user-set and independent, clamped to 10–100 so a hand-edited settings file cannot produce a loop that never works again. `loop.md` states the rule it is enforcing, so the agent can see what it was rested for. |
 | 7 | **Improves.** The README's screenshots were transparent light-mode renders that vanished on GitHub dark, showing two floating rings to roughly half of readers. |
+
+| 6 | **Improves.** The bundle identifier no longer carries the maintainer's surname, and the app stopped asking for a file-access permission it could never keep — measured as four `SystemPolicyAppData` requests becoming none across three launches. |
 
 **Open at the end of M3**
 
