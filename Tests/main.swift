@@ -977,11 +977,36 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
     check(result.snapshot.quotaAge.caption(now: now)?.contains("7h") == true, "the age is reported")
 }
 
+// MARK: - Which build is running
+
+section("BuildInfo")
+
+// The test binary is not a bundled app, so Info.plist keys are absent. That is
+// the fallback path, and it must not print "Unknown" — a version row reading
+// Unknown looks like a fault rather than a bundle without the key.
+equal(BuildInfo.version, "—", "a missing version key falls back to an em dash, not to Unknown")
+equal(BuildInfo.displayVersion, "— (—)", "and the display form composes from the same fallback")
+
+// isInstalled decides whether a login item may be registered, so its boundaries
+// are the interesting part: a path that merely starts the same is not inside.
+equal(BuildInfo.isApplicationsPath("/Applications/Whip.app", home: fakeHome), true,
+      "the standard install location counts as installed")
+equal(BuildInfo.isApplicationsPath("/Users/sam/Applications/Whip.app", home: fakeHome), true,
+      "so does a per-user Applications folder — a login item there is just as durable")
+equal(BuildInfo.isApplicationsPath("/Users/sam/Development/whip/.build/x/Whip.app", home: fakeHome), false,
+      "a build directory does not — this is the path that produced an iconless login item")
+equal(BuildInfo.isApplicationsPath("/Users/sam/Library/Developer/Xcode/DerivedData/W/Whip.app", home: fakeHome),
+      false, "and neither does DerivedData, which is where the stale login item pointed")
+equal(BuildInfo.isApplicationsPath("/ApplicationsOld/Whip.app", home: fakeHome), false,
+      "a directory that merely starts the same is not inside it")
+equal(BuildInfo.isApplicationsPath("/Users/samantha/Applications/Whip.app", home: fakeHome), false,
+      "nor is another account whose name starts the same")
+
 // MARK: - Result
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 194
+let expectedChecks = 202
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

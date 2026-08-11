@@ -5,6 +5,22 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Settings shows which build is running.** A new About section carries the
+  version and build number, and — when the running copy is not the one in
+  Applications — where it actually is. Reinstalling and still getting an old
+  version left no way to find out but reading `Info.plist` by hand
+  ([#38](https://github.com/sidthe/whip/issues/38)).
+
+### Fixed
+- **A development build can no longer register itself at login.**
+  "Start Whip at login" registers whatever bundle is running, so flipping it
+  while running from `.build/` or Xcode left a permanent login item pointing at
+  a directory the next build deletes — no icon, no developer name, and
+  unremovable from inside Whip. The toggle is now off for any copy outside
+  Applications, and the About section says why
+  ([#38](https://github.com/sidthe/whip/issues/38)).
+
 ## [0.3.0] — 2026-08-11
 
 ### Changed
