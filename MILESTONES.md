@@ -4,6 +4,11 @@ Direction and status. Every milestone is measured explicitly against the
 criteria in [`SUCCESS.md`](SUCCESS.md); [`CHANGELOG.md`](CHANGELOG.md) records
 what shipped, this file records whether it was enough.
 
+Milestones are dated, not versioned. M1–M3 were tagged at the time, but nothing
+before **0.4.0** reached a user, and those tags have been removed — the record
+of what was built and what it was worth belongs here, not in a release history
+nobody consumed.
+
 Criteria are referred to by their number in `SUCCESS.md`:
 **1** loop stops before quota · **2** never wrongly resting · **3** one glance ·
 **4** never states what it does not know · **5** fits the user's style ·
@@ -11,7 +16,7 @@ Criteria are referred to by their number in `SUCCESS.md`:
 
 ---
 
-## M1 — It works at all · **shipped** (v0.1.0, 2026-08-10)
+## M1 — It works at all · **shipped** (2026-08-10)
 
 **Scope.** Menu-bar app reading Claude Code's real quota through a statusline
 bridge; two-state management of a single global `~/.claude/loop.md`; widget;
@@ -31,7 +36,7 @@ cost estimate.
 
 ---
 
-## M2 — Tell the truth · **shipped** (v0.2.0, 2026-08-10)
+## M2 — Tell the truth · **shipped** (2026-08-10)
 
 **Scope.** The states where Whip was confidently wrong: a rest dropped when its
 reading aged out, a spent window reported as current after rollover, and a
@@ -54,7 +59,7 @@ two-dial header, and OSS readiness.
 
 ---
 
-## M3 — It fits the user · **shipped** (v0.3.0, 2026-08-11)
+## M3 — It fits the user · **shipped** (2026-08-11)
 
 **Scope.** Close criterion 5, and finish the "one glance" claim that M2 started.
 
