@@ -477,6 +477,8 @@ withTemporaryDirectory("first write") { home in
     check(contents.contains("roadmap") || contents.contains("milestone"),
           "active body points at the roadmap")
     check(contents.contains("gh issue list"), "active body covers GitHub issues")
+    check(contents.contains("gh issue close"), "active body closes issues the code already settled")
+    check(contents.contains("staging"), "active body stages an issue that is not actionable yet")
     check(contents.lowercased().contains("skip"), "active body says to skip what needs the user")
     check(LoopFileController.isManagedByWhip(at: destination), "a written file is recognised as managed")
 }
@@ -488,7 +490,10 @@ withTemporaryDirectory("state transitions") { home in
 
     var contents = try String(contentsOf: destination, encoding: .utf8)
     check(contents.contains("Loop resting"), "resting body is present")
-    check(contents.contains("Stop this tick immediately"), "resting body stops the tick")
+    check(contents.contains("do not read files"), "resting body stops the tick's work")
+    check(contents.contains("Keep the loop scheduled"),
+          "resting body keeps the loop scheduled — a rest that drops the schedule is a stop")
+    check(contents.contains("Never cancel"), "resting body forbids ending the loop over quota")
     check(contents.contains("92%"), "resting header names the percentage")
     check(contents.contains("already passed, ignore this file"),
           "resting body self-heals if Whip is not running to rewrite it")
@@ -512,7 +517,7 @@ withTemporaryDirectory("forced rest") { home in
     let forced = LoopFileController.decide(forcedRest: true, reading: .fresh(state(fiveHour: 5)), now: now)
     _ = try LoopFileController.write(forced, resumeAt: ahead, to: destination, templates: templates)
     let contents = try String(contentsOf: destination, encoding: .utf8)
-    check(contents.contains("Stop this tick immediately"), "forced rest writes the resting body")
+    check(contents.contains("Keep the loop scheduled"), "forced rest writes the resting body")
     check(contents.contains("Paused by you"), "forced rest says who paused it")
     check(contents.contains("Quota returns at"),
           "forced rest still states when quota returns, since its reason cannot")
@@ -874,7 +879,7 @@ withTemporaryDirectory("engine rests on a spent window") { home in
     equal(result.snapshot.loopState, .resting, "a spent window rests")
     check(result.loopStateChanged, "the transition from active is reported")
     let written = try String(contentsOf: LoopFileController.loopFileURL(home: home), encoding: .utf8)
-    check(written.contains("Stop this tick immediately"), "the engine wrote the resting template")
+    check(written.contains("Loop resting"), "the engine wrote the resting template")
 }
 
 withTemporaryDirectory("engine holds the rest after Claude goes quiet") { home in
@@ -894,7 +899,7 @@ withTemporaryDirectory("engine holds the rest after Claude goes quiet") { home i
     check(result.snapshot.quotaFraction == nil, "a lower bound is never displayed as a measurement")
 
     let written = try String(contentsOf: LoopFileController.loopFileURL(home: home), encoding: .utf8)
-    check(written.contains("Stop this tick immediately"), "the resting template stays in place")
+    check(written.contains("Loop resting"), "the resting template stays in place")
     check(written.contains("20m ago"), "and the file dates the figure it is resting on")
 }
 
@@ -1006,7 +1011,7 @@ equal(BuildInfo.isApplicationsPath("/Users/samantha/Applications/Whip.app", home
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 202
+let expectedChecks = 206
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

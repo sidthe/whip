@@ -74,6 +74,12 @@ up before Whip takes over.
 stated reset has passed, so a quit or crashed Whip cannot leave a loop resting
 forever.
 
+**7. Resting pauses the work, never the schedule.** The resting file's first
+instruction is to keep the loop scheduled — create the recurring job if this is
+the tick that starts it, set the next wake-up if the loop is self-pacing, and
+never cancel it over quota. A rest that drops the schedule is a stop, and the
+loop would not return when the window did.
+
 ## Concurrency
 
 `UsageStore` is `@MainActor` and owns published state and a 15-second poll.

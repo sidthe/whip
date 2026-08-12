@@ -5,6 +5,19 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **A rest no longer kills the loop.** The resting file said "do not call any
+  tool", which also forbade the call that schedules the next tick — so a `/loop`
+  started while the quota was spent rested correctly and then never came back,
+  because nothing was left to wake it. Resting now keeps the loop scheduled
+  first and stops only the work.
+
+### Changed
+- **The working tick keeps the issue tracker honest.** Before taking new work it
+  closes open issues whose outcome is already true in the repository, evidence
+  first; and when the oldest issue is too vague to act on, staging it — tier,
+  spec, plan comment — is the tick's work rather than something skipped forever.
+
 ## [0.4.1] — 2026-08-11
 
 ### Removed
