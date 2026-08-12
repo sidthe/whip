@@ -5,6 +5,8 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-08-12
+
 ### Fixed
 - **A rest no longer kills the loop.** The resting file said "do not call any
   tool", which also forbade the call that schedules the next tick — so a `/loop`
@@ -68,6 +70,7 @@ First release.
   to a directory the next build deletes.
 - **Never talks to the network.** Nothing leaves the machine.
 
-[Unreleased]: https://github.com/sidthe/whip/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/sidthe/whip/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/sidthe/whip/releases/tag/v0.5.0
 [0.4.1]: https://github.com/sidthe/whip/releases/tag/v0.4.1
 [0.4.0]: https://github.com/sidthe/whip/releases/tag/v0.4.0
