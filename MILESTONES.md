@@ -93,6 +93,21 @@ location, and the toggle refuses any copy outside Applications
 an app that cannot say what it is cannot claim it never states what it does not
 know.
 
+**Follow-up, shipped in 0.5.0.** The resting file said "do not call any tool",
+which also forbade the call that schedules the next tick — so a `/loop` started
+while the quota was spent rested correctly and then never came back, because
+nothing was left to wake it. Counts squarely against criterion 2: Whip was the
+reason work stopped when it should not have, and the rest was unbounded in the
+one way the criterion forbids, since no window rolling over could end it.
+Resting now keeps the loop scheduled first and stops only the work
+([#45](https://github.com/sidthe/whip/pull/45)).
+
+The same release made the default loop body keep the issue tracker honest —
+closing issues the code already settled, staging ones too vague to act on. It
+sits close to the "not a scheduler or task runner" non-goal and stays the right
+side of it: the body ships as a default a repository overrides with its own
+`.claude/loop.md`, and Whip still decides only *whether* the agent may work.
+
 **Open at the end of M3**
 
 - Criterion 1 is still measured only against Claude Code's own reported
