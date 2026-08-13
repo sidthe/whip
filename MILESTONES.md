@@ -108,6 +108,24 @@ sits close to the "not a scheduler or task runner" non-goal and stays the right
 side of it: the body ships as a default a repository overrides with its own
 `.claude/loop.md`, and Whip still decides only *whether* the agent may work.
 
+**Follow-up, shipped in 0.6.0.** The working tick could read `SUCCESS.md` and
+`MILESTONES.md` and decide from them what to build. Neither document has a
+definition of done that anything outside the tick can check, so the loop invented
+work: nobody signalled it, and nobody could refuse it before it was built. Both
+are gone as work sources. A tick now takes work from the working tree, an open
+pull request, or an issue labelled `status:queued`, and from nothing else
+([#47](https://github.com/sidthe/whip/pull/47)).
+
+Counts against criterion 4 — an agent building against its own reading of a goals
+document is stating something it does not know. It also reverses 0.5.0's
+issue-closing one release later: closing is the author's, and a finished tick
+sets `status:review` + `needs:check` instead.
+
+**Consequence, recorded deliberately.** This file and `SUCCESS.md` are no longer
+maintained by the loop, and the loop is forbidden from editing them. A milestone
+shipped unattended is measured by hand or not at all. That is the intended trade:
+a document the agent both writes and reads is not a yardstick.
+
 **Open at the end of M3**
 
 - Criterion 1 is still measured only against Claude Code's own reported
