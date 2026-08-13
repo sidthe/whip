@@ -473,12 +473,12 @@ withTemporaryDirectory("first write") { home in
     let contents = try String(contentsOf: destination, encoding: .utf8)
     check(contents.contains(LoopFileController.managedMarker), "the file says it is generated")
     check(contents.contains("# Autonomous work loop"), "active body is present")
-    check(contents.contains("goals"), "active body points at the project's goals")
-    check(contents.contains("roadmap") || contents.contains("milestone"),
-          "active body points at the roadmap")
-    check(contents.contains("gh issue list"), "active body covers GitHub issues")
-    check(contents.contains("gh issue close"), "active body closes issues the code already settled")
-    check(contents.contains("staging"), "active body stages an issue that is not actionable yet")
+    check(contents.contains("status:queued"), "active body builds only what a label signalled")
+    check(contents.contains("needs:decision"), "active body hands questions back as labels")
+    check(contents.contains("Never close an issue"), "closing stays the author's decision")
+    check(contents.contains("gh pr list"), "active body covers open pull requests")
+    check(contents.contains("Invent nothing"),
+          "active body refuses work no tree, PR or label asked for")
     check(contents.lowercased().contains("skip"), "active body says to skip what needs the user")
     check(LoopFileController.isManagedByWhip(at: destination), "a written file is recognised as managed")
 }
