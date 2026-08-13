@@ -1,5 +1,12 @@
 # T1 — The loop keeps the issue tracker honest
 
+> **Superseded in part by
+> [`t2-loop-reads-github-only.md`](t2-loop-reads-github-only.md) (2026-08-13).**
+> Closing settled issues was reversed one day after it shipped: the loop now
+> moves them to `status:review` + `needs:check` and the author closes them.
+> Staging survives as the `status:inbox` promotion path. Kept for the record of
+> what was decided and why.
+
 ## Problem
 
 `templates/loop-active.md` treats GitHub as a work queue and nothing else:

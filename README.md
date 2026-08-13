@@ -209,6 +209,57 @@ you choose which one is being worked on simply by starting the loop there.
 entirely, point Whip at a different transcripts directory, start Whip at login,
 or hit **Write now**.
 
+### The label contract
+
+Whip decides *whether* the agent works. GitHub decides *what* it works on. A
+working tick takes work from three places only — the working tree, an open pull
+request, and issues carrying these labels. It reads no roadmap and no goals
+document, so it cannot invent work nobody asked for.
+
+**`status:` — exactly one. Where the work is.**
+
+| label | meaning |
+|---|---|
+| `status:inbox` | filed, not yet scoped. May be specced, must not be built. |
+| `status:queued` | scoped and agreed. This is the go-signal. |
+| `status:building` | claimed by a tick right now. Set at the start, cleared at the end. |
+| `status:review` | built and verified as far as the loop can. Your turn. |
+| `status:parked` | deliberately later. Never picked up. |
+
+**`needs:` — zero or more. What the loop wants from you.**
+
+| label | meaning |
+|---|---|
+| `needs:decision` | a choice that is yours |
+| `needs:check` | look at it running |
+| `needs:live-run` | only a real publish or import can prove it |
+| `needs:access` | a file, export or credential the loop does not have |
+
+**`prio:now`** jumps the queue, and is the only priority label. **`tier:T0`** to
+**`tier:T3`** record the tier when the spec is written.
+
+> **The rule: build only `status:queued` issues carrying no `needs:` label.**
+> `prio:now` first, then oldest.
+
+**The loop never closes an issue.** Closing is yours, including when the work is
+obviously done. A finished tick sets `status:review` + `needs:check` and comments
+what shipped and what was actually verified. The loop also never pushes: fixes to
+an open PR are committed locally and wait for you.
+
+Create the labels once per repository:
+
+```bash
+for l in status:inbox status:queued status:building status:review status:parked \
+         needs:decision needs:check needs:live-run needs:access prio:now \
+         tier:T0 tier:T1 tier:T2 tier:T3; do
+  gh label create "$l" || true
+done
+```
+
+A repository with none of these labels gets a loop that finishes the working
+tree, reports on open PRs, and then idles — which is the intended behaviour, not
+a failure.
+
 ### When Whip is not sure, it says which kind of not sure
 
 A monitor that guesses is worse than no monitor. Each of these is a distinct

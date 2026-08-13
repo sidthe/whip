@@ -5,6 +5,21 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **The working tick takes work from GitHub only.** Three sources: the working
+  tree, open pull requests, and issues carrying a `status:queued` label with no
+  `needs:` label. Reading `SUCCESS.md`, `MILESTONES.md`, a roadmap or a
+  changelog and deciding from them what to build is now forbidden — a gap found
+  in a document is not a request, and work nobody signalled is work nobody can
+  refuse before it exists.
+- **The loop no longer closes issues.** Closing is the author's, including when
+  the work is obviously done; a finished tick sets `status:review` +
+  `needs:check` and comments what shipped. This reverses the closing behaviour
+  added in 0.5.0. Fixes to an open PR are committed locally and wait to be
+  pushed.
+- **The label contract is documented in the README**, with the one command that
+  creates the labels.
+
 ## [0.5.0] — 2026-08-12
 
 ### Fixed
