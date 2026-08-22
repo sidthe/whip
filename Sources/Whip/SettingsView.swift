@@ -370,7 +370,7 @@ struct SettingsView: View {
         } header: {
             Text("Loop")
         } footer: {
-            Text("Whip gates automation you schedule; it does not schedule Codex. Run ~/.codex/whip/whip-codex-tick from the intended repository on each scheduled tick. Install it and the mandatory credentials-scanner hook with `./scripts/install.sh --codex`. Whip reads quota-only fields and never stores account, session, transcript, or repository identity in its gate state.")
+            Text("Whip reads quota-only fields and never stores account, session, transcript, or repository identity in its gate state. External automation requires a separately provisioned publishing guard; it is not part of the public installation instructions.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

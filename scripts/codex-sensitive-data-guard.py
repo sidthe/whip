@@ -31,10 +31,7 @@ def main() -> int:
     if not isinstance(payload["tool_input"].get("command"), str):
         return block("BLOCKED: missing Bash command; publication cannot be verified.")
 
-    scanner_root = os.environ.get(
-        "CREDENTIALS_SCANNER_DIR",
-        os.path.expanduser("~/Development/projects/credentials-scanner"),
-    )
+    scanner_root = os.environ.get("CREDENTIALS_SCANNER_DIR", "")
     guard = os.path.join(scanner_root, "claude-code", "pretooluse-git-guard.py")
     if not os.path.isfile(guard):
         return block(

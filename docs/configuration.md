@@ -35,13 +35,12 @@ popover, while Settings always keeps both tabs available so they can be restored
 widget gallery likewise offers **Whip — Claude** and **Whip — Codex** as separate
 widgets; add both if both providers should remain visible at a glance.
 
-The opt-in installer flag `--codex` installs an execution helper and a Codex
-PreToolUse adapter. The adapter contains no scan rules; it delegates to the
-canonical `credentials-scanner`, fails closed when that scanner or the hook
-payload is unavailable, and abbreviates the home directory in scanner feedback.
+The Codex quota view needs only the authenticated local Codex CLI. The optional
+execution-helper integration requires a separately provisioned publishing guard
+and is not part of the public installation instructions. It fails closed when
+that guard or the hook payload is unavailable.
 
-The scanner detects high-confidence credentials and structured personal data.
-It cannot prove arbitrary text, images, or documents contain no private data.
+No scanner can prove arbitrary text, images, or documents contain no private data.
 Use repository `.secretscanpolicy` rules to forbid opaque artifact types, and
 keep the repository hooks and CI workflow installed.
 
