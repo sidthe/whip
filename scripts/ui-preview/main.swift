@@ -146,6 +146,33 @@ MainActor.assumeIsolated {
            width: 520,
            to: output.appendingPathComponent("settings.png"))
 
+    let codexPreview = store {
+        $0.officialUsagePercentage = 34
+        $0.loopState = .active
+        $0.loopStateReason = "5-hour quota at 34% — working"
+        $0.quotaAge = .live
+    }
+    codexPreview.previewSettings.codexEnabled = true
+    codexPreview.previewCodexSnapshot = CodexUsageSnapshot(
+        enabled: true,
+        loopEnabled: true,
+        loopState: .resting,
+        loopStateReason: "Codex 5-hour quota at 88% — resting",
+        primaryUsagePercentage: 88,
+        primaryDurationMinutes: 300,
+        primaryResetAt: Date().addingTimeInterval(1800),
+        resumeAt: Date().addingTimeInterval(1800),
+        secondaryUsagePercentage: 51,
+        secondaryDurationMinutes: 10080,
+        secondaryResetAt: Date().addingTimeInterval(180_000),
+        updatedAt: .now)
+    renderFitting(UsagePopoverView().environmentObject(codexPreview),
+           width: 340,
+           to: output.appendingPathComponent("popover-codex.png"))
+    renderFitting(SettingsView().environmentObject(codexPreview),
+           width: 520,
+           to: output.appendingPathComponent("settings-codex.png"))
+
     // The case the rows read past: plenty of the 5-hour window left, and the
     // week nearly gone. The ring has to be the thing that says so.
     let weeklyNearlyGone = store {
@@ -206,7 +233,8 @@ MainActor.assumeIsolated {
     renderFitting(SettingsView().environmentObject(noQuota),
            width: 520,
            to: output.appendingPathComponent("settings-no-quota.png"))
-    render(UsageMenuBarLabel(snapshot: noQuota.snapshot).padding(6),
+    render(UsageMenuBarLabel(snapshot: noQuota.snapshot,
+                             codexSnapshot: CodexUsageSnapshot()).padding(6),
            size: CGSize(width: 90, height: 30),
            to: output.appendingPathComponent("menubar-no-quota.png"))
 
@@ -291,4 +319,7 @@ MainActor.assumeIsolated {
     render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: rolledOver.snapshot)),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-rolled-over.png"))
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: codexPreview.snapshot)),
+           size: CGSize(width: 170, height: 170),
+           to: output.appendingPathComponent("widget-codex.png"))
 }

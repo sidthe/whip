@@ -34,6 +34,9 @@ struct UsageSnapshot: Codable, Equatable, Sendable {
     /// tokens are counted but contribute nothing to the cost, so the two
     /// figures disagree unless this is surfaced.
     var unpricedTokens: Int = 0
+    /// Present only when the opt-in Codex preview is enabled. Optional keeps
+    /// widget snapshots written by older builds decodable.
+    var codex: CodexUsageSnapshot?
 
     enum Provenance: String, Codable, Sendable {
         case official, localEstimate = "local_estimate", noQuota = "no_quota", unknown

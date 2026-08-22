@@ -8,10 +8,15 @@ struct MonitorSettings: Codable, Equatable, Sendable {
     /// The percentages at which the loop rests. User-set; `PauseThresholds`
     /// owns the valid range.
     var pauseThresholds: PauseThresholds
+    /// Preview support is opt-in so upgrading Whip cannot start a Codex
+    /// subprocess or create a Codex gate file unexpectedly.
+    var codexEnabled: Bool
+    var codexPauseThresholds: PauseThresholds
     var pricing: [String: ModelPrice]
 
     private enum CodingKeys: String, CodingKey {
-        case claudeProjectsPath, managesLoopFile, pauseThresholds, pricing
+        case claudeProjectsPath, managesLoopFile, pauseThresholds
+        case codexEnabled, codexPauseThresholds, pricing
     }
 
     /// `pauseThresholds` is defaulted so the existing construction sites — all
@@ -20,11 +25,15 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         claudeProjectsPath: String,
         managesLoopFile: Bool,
         pauseThresholds: PauseThresholds = .defaults,
+        codexEnabled: Bool = false,
+        codexPauseThresholds: PauseThresholds = .defaults,
         pricing: [String: ModelPrice]
     ) {
         self.claudeProjectsPath = claudeProjectsPath
         self.managesLoopFile = managesLoopFile
         self.pauseThresholds = pauseThresholds
+        self.codexEnabled = codexEnabled
+        self.codexPauseThresholds = codexPauseThresholds
         self.pricing = pricing
     }
 
@@ -43,6 +52,8 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         pricing = value(.pricing, fallback.pricing)
         managesLoopFile = value(.managesLoopFile, true)
         pauseThresholds = value(.pauseThresholds, fallback.pauseThresholds)
+        codexEnabled = value(.codexEnabled, false)
+        codexPauseThresholds = value(.codexPauseThresholds, fallback.codexPauseThresholds)
     }
 
     /// Explicit because `init(from:)` is custom.
@@ -51,6 +62,8 @@ struct MonitorSettings: Codable, Equatable, Sendable {
         try container.encode(claudeProjectsPath, forKey: .claudeProjectsPath)
         try container.encode(managesLoopFile, forKey: .managesLoopFile)
         try container.encode(pauseThresholds, forKey: .pauseThresholds)
+        try container.encode(codexEnabled, forKey: .codexEnabled)
+        try container.encode(codexPauseThresholds, forKey: .codexPauseThresholds)
         try container.encode(pricing, forKey: .pricing)
     }
 
@@ -112,8 +125,7 @@ struct MonitorSettings: Codable, Equatable, Sendable {
     enum Key {
         static let settings = "monitorSettings"
         static let forcedRest = "forcedRest"
+        static let codexForcedRest = "codexForcedRest"
         static let hasPromptedForLoopFile = "hasPromptedForLoopFile"
     }
 }
-
-

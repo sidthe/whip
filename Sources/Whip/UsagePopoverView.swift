@@ -8,23 +8,40 @@ import AppKit
 /// position, so the bar said "running" while Whip had rested the loop at 91%.
 struct UsageMenuBarLabel: View {
     let snapshot: UsageSnapshot
+    let codexSnapshot: CodexUsageSnapshot
 
     var body: some View {
         HStack(spacing: 4) {
-            WhipMark(state: snapshot.loopState)
+            WhipMark(state: effectiveState)
                 .frame(width: 18, height: 18)
             // Empty for a session with no plan quota, where the mark alone is
             // the whole story. An empty Text would still take the spacing.
-            if !snapshot.menuBarText().isEmpty {
-                Text(snapshot.menuBarText())
+            if !menuText.isEmpty {
+                Text(menuText)
                     .monospacedDigit()
             }
         }
         .accessibilityLabel(accessibility)
     }
 
+    private var effectiveState: LoopState {
+        if codexSnapshot.enabled, codexSnapshot.loopState == .resting { return .resting }
+        return snapshot.loopState
+    }
+
+    private var menuText: String {
+        if codexSnapshot.enabled, codexSnapshot.loopState == .resting {
+            return codexSnapshot.resumeAt?.formatted(date: .omitted, time: .shortened)
+                ?? "Codex"
+        }
+        return snapshot.menuBarText()
+    }
+
     private var accessibility: String {
-        let loop = "Whip, loop \(snapshot.loopState.displayName.lowercased())"
+        let loop = "Whip, loop \(effectiveState.displayName.lowercased())"
+        if codexSnapshot.enabled, codexSnapshot.loopState == .resting {
+            return "\(loop), Codex quota resting"
+        }
         if snapshot.loopState == .resting, !snapshot.menuBarText().isEmpty {
             return "\(loop), resuming at \(snapshot.menuBarText())"
         }
@@ -52,6 +69,10 @@ struct UsagePopoverView: View {
 
             metrics
 
+            if store.codexSnapshot.enabled {
+                codexStatus
+            }
+
             if let caption = store.snapshot.stalenessWarning() {
                 Label(caption, systemImage: "clock.badge.exclamationmark")
                     .font(.caption).foregroundStyle(Brand.paused)
@@ -65,19 +86,33 @@ struct UsagePopoverView: View {
             }
 
             if !store.snapshot.loopStateReason.isEmpty {
-                Text(store.snapshot.loopStateReason)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if store.codexSnapshot.enabled {
+                    Label(store.snapshot.loopStateReason, systemImage: "c.circle")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(store.snapshot.loopStateReason)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Divider()
 
-            Toggle("Autonomous Loop", isOn: Binding(
+            Toggle("Claude autonomous loop", isOn: Binding(
                 get: { store.snapshot.loopEnabled },
                 set: { store.setLoopEnabled($0) }
             ))
             .font(.headline)
             .disabled(store.pendingLoopFileAdoption != nil)
+
+            if store.codexSnapshot.enabled {
+                Toggle("Codex autonomous loop", isOn: Binding(
+                    get: { store.codexSnapshot.loopEnabled },
+                    set: { store.setCodexLoopEnabled($0) }
+                ))
+                .font(.headline)
+            }
 
             ForEach(problems, id: \.self) { problem in
                 Label(problem, systemImage: "exclamationmark.triangle")
@@ -89,6 +124,30 @@ struct UsagePopoverView: View {
         }
         .padding(16)
         .frame(width: 340)
+    }
+
+    private var codexStatus: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Divider()
+            HStack {
+                Label("Codex", systemImage: "terminal")
+                    .font(.headline)
+                Spacer()
+                if let used = store.codexSnapshot.primaryUsagePercentage {
+                    Text("\(Int(used.rounded()))%")
+                        .monospacedDigit()
+                }
+                Text(store.codexSnapshot.loopState.displayName)
+                    .foregroundStyle(store.codexSnapshot.loopState == .resting
+                                     ? Brand.paused : Brand.running)
+            }
+            Text(store.codexSnapshot.loopStateReason)
+                .font(.caption).foregroundStyle(.secondary)
+            if let error = store.codexError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Brand.paused)
+            }
+        }
     }
 
     private var header: some View {

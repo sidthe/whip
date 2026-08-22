@@ -48,10 +48,10 @@ struct WhipWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let snapshot = entry.snapshot {
                 Label(
-                    snapshot.loopState.displayName,
-                    systemImage: snapshot.loopState.iconName
+                    effectiveState(snapshot).displayName,
+                    systemImage: effectiveState(snapshot).iconName
                 )
-                .foregroundStyle(snapshot.loopState == .resting ? .orange : .green)
+                .foregroundStyle(effectiveState(snapshot) == .resting ? .orange : .green)
                 .font(.headline)
 
                 Text(quota(snapshot))
@@ -63,6 +63,12 @@ struct WhipWidgetView: View {
                 // that does not exist.
                 if let weekly = weeklyLine(snapshot) {
                     Text(weekly).font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+
+                if let codex = snapshot.codex, codex.enabled {
+                    Text(codexLine(codex))
+                        .font(.caption).foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
 
@@ -83,6 +89,16 @@ struct WhipWidgetView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding()
+    }
+
+    private func effectiveState(_ snapshot: UsageSnapshot) -> LoopState {
+        if snapshot.codex?.loopState == .resting { return .resting }
+        return snapshot.loopState
+    }
+
+    private func codexLine(_ codex: CodexUsageSnapshot) -> String {
+        let usage = codex.primaryUsagePercentage.map { "\(Int($0.rounded()))%" } ?? "unknown"
+        return "Codex \(usage) · \(codex.loopState.displayName.lowercased())"
     }
 
     private func quota(_ snapshot: UsageSnapshot) -> String {

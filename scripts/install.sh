@@ -6,6 +6,7 @@
 #   ./scripts/install.sh                 build, install to /Applications, wire up
 #   ./scripts/install.sh --prefix ~/Applications
 #   ./scripts/install.sh --no-statusline just the app
+#   ./scripts/install.sh --codex        install the opt-in Codex preview gate
 #   ./scripts/install.sh --unsigned      skip code signing (the widget will not work)
 #   ./scripts/install.sh --dry-run       print what would happen
 #
@@ -17,7 +18,10 @@ PREFIX="/Applications"
 INSTALL_STATUSLINE=1
 DRY_RUN=0
 SIGNED=1
+INSTALL_CODEX=0
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+CREDENTIALS_SCANNER_DIR="${CREDENTIALS_SCANNER_DIR:-$HOME/Development/projects/credentials-scanner}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -34,6 +38,10 @@ while [[ $# -gt 0 ]]; do
     ;;
   --unsigned)
     SIGNED=0
+    shift
+    ;;
+  --codex)
+    INSTALL_CODEX=1
     shift
     ;;
   --dry-run)
@@ -90,6 +98,19 @@ command -v xcodegen >/dev/null 2>&1 ||
 
 command -v jq >/dev/null 2>&1 ||
   warn "jq not found. The statusline bridge needs it:  brew install jq"
+
+if ((INSTALL_CODEX)); then
+  command -v codex >/dev/null 2>&1 || die "Codex is not installed or is not on PATH"
+  [[ -f $CREDENTIALS_SCANNER_DIR/secret_scan.py ]] ||
+    die "Codex preview requires the canonical credentials scanner. Set CREDENTIALS_SCANNER_DIR to its clone."
+  [[ -f $CREDENTIALS_SCANNER_DIR/claude-code/pretooluse-git-guard.py ]] ||
+    die "the credentials scanner's PreToolUse guard is missing"
+  if ((!DRY_RUN)); then
+    "$CREDENTIALS_SCANNER_DIR/install.sh" --self-test
+  else
+    echo "  would verify the canonical credentials scanner"
+  fi
+fi
 
 echo "  macOS $(sw_vers -productVersion)"
 echo "  $(xcodebuild -version | head -1)"
@@ -183,10 +204,32 @@ else
   [[ -d $app ]] || die "build finished but $app is missing"
   # A bundle that compiled without its templates cannot write a loop file, and
   # the failure would only appear at runtime.
-  for template in loop-active.md loop-resting.md; do
+  for template in loop-active.md loop-resting.md codex-active.md; do
     [[ -f "$app/Contents/Resources/$template" ]] ||
       die "$template is missing from the built app — the resources build phase is broken"
   done
+fi
+
+# ---------------------------------------------------------------------------
+# Codex preview (explicit opt-in)
+# ---------------------------------------------------------------------------
+if ((INSTALL_CODEX)); then
+  say "Installing the Codex preview gate"
+  codex_whip="$CODEX_DIR/whip"
+  run mkdir -p "$codex_whip"
+  run cp scripts/whip-codex-tick.sh "$codex_whip/whip-codex-tick"
+  run cp scripts/codex-sensitive-data-guard.py "$codex_whip/codex-sensitive-data-guard.py"
+  run cp templates/codex-active.md "$codex_whip/codex-active.md"
+  run chmod +x "$codex_whip/whip-codex-tick" "$codex_whip/codex-sensitive-data-guard.py"
+
+  hooks="$CODEX_DIR/hooks.json"
+  if ((DRY_RUN)); then
+    echo "  would merge the mandatory publishing guard into $hooks"
+  else
+    python3 scripts/codex-hook-config.py install "$hooks" \
+      "$codex_whip/codex-sensitive-data-guard.py" "$CREDENTIALS_SCANNER_DIR"
+  fi
+  echo "  installed $codex_whip/whip-codex-tick"
 fi
 
 # ---------------------------------------------------------------------------

@@ -52,6 +52,7 @@ struct SettingsView: View {
         Form {
             loopSection
             quotaSection
+            codexSection
             estimateSection
             aboutSection
         }
@@ -184,10 +185,11 @@ struct SettingsView: View {
     private func thresholdSlider(
         _ title: String,
         value: Double,
+        enabled: Bool? = nil,
         help: String,
         onCommit: @escaping (Double) -> Void
     ) -> some View {
-        let enabled = store.settings.managesLoopFile
+        let enabled = enabled ?? store.settings.managesLoopFile
         LabeledContent(title) {
             HStack(spacing: 8) {
                 Slider(
@@ -222,6 +224,53 @@ struct SettingsView: View {
         // contrast beside a greyed-out "Write now" reads as a bug in the app.
         .opacity(enabled ? 1 : 0.4)
         .help(help)
+    }
+
+    // MARK: - Codex preview
+
+    private var codexSection: some View {
+        Section {
+            Toggle("Enable Codex support", isOn: Binding(
+                get: { store.settings.codexEnabled },
+                set: { store.setCodexEnabled($0) }
+            ))
+
+            if store.settings.codexEnabled {
+                HStack {
+                    Label(store.codexSnapshot.loopState.displayName, systemImage: "terminal")
+                    Spacer()
+                    if let used = store.codexSnapshot.primaryUsagePercentage {
+                        Text("\(Int(used.rounded()))% used").monospacedDigit()
+                    }
+                }
+                Text(store.codexSnapshot.loopStateReason)
+                    .font(.caption).foregroundStyle(.secondary)
+
+                thresholdSlider(
+                    "Primary threshold",
+                    value: store.settings.codexPauseThresholds.fiveHour,
+                    enabled: true,
+                    help: "How much of Codex's primary quota window autonomous work may use."
+                ) { store.setCodexPauseThreshold(primary: $0) }
+
+                thresholdSlider(
+                    "Secondary threshold",
+                    value: store.settings.codexPauseThresholds.weekly,
+                    enabled: true,
+                    help: "How much of Codex's secondary quota window autonomous work may use."
+                ) { store.setCodexPauseThreshold(secondary: $0) }
+
+                if let error = store.codexError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(Brand.paused)
+                }
+            }
+        } header: {
+            Text("Codex preview")
+        } footer: {
+            Text("Reads quota-only fields through the local Codex app-server. Install the execution gate and mandatory credentials-scanner hook with `./scripts/install.sh --codex`; Whip never stores account, session, transcript, or repository identity in its gate state.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - Quota

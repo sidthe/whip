@@ -6,12 +6,20 @@ import WidgetKit
 @MainActor
 final class UsageStore: ObservableObject {
     @Published private(set) var snapshot = UsageSnapshot(provenance: .unknown)
+    @Published private(set) var codexSnapshot = CodexUsageSnapshot()
 
     /// Lets the offscreen renderer (scripts/render-ui.sh) show real views with
     /// chosen state. Not used by the app itself.
     var previewSnapshot: UsageSnapshot {
         get { snapshot }
         set { snapshot = newValue }
+    }
+    var previewCodexSnapshot: CodexUsageSnapshot {
+        get { codexSnapshot }
+        set {
+            codexSnapshot = newValue
+            snapshot.codex = newValue.enabled ? newValue : nil
+        }
     }
     @Published private(set) var settings = MonitorSettings.load()
     /// Same purpose as `previewSnapshot`: the renderer needs to draw states the
@@ -26,6 +34,7 @@ final class UsageStore: ObservableObject {
     /// Maintaining the loop file failed. Reported separately because it is the
     /// one job that matters, and collapsing the two hid it behind the other.
     @Published private(set) var loopFileError: String?
+    @Published private(set) var codexError: String?
     @Published var loopFileMessage: String?
     /// Set on first run when a loop file exists that Whip did not write.
     @Published var pendingLoopFileAdoption: URL?
@@ -33,6 +42,8 @@ final class UsageStore: ObservableObject {
     /// Off means the loop file is forced to the resting state regardless of
     /// quota. A manual override, not a second source of truth.
     @Published private(set) var forcedRest = UserDefaults.standard.bool(forKey: MonitorSettings.Key.forcedRest)
+    @Published private(set) var codexForcedRest = UserDefaults.standard.bool(
+        forKey: MonitorSettings.Key.codexForcedRest)
 
     private var refreshTask: Task<Void, Never>?
     private var watcher: FileWatcher?
@@ -42,6 +53,9 @@ final class UsageStore: ObservableObject {
     private var lastScan: Date?
     private var lastEstimate: Result<ClaudeUsageRepository.Estimate, WhipError>?
     private let engine = UsageEngine()
+    private var lastCodexState: CodexRateLimitState?
+    private var lastCodexAttemptAt: Date?
+    private var lastCodexUnavailable = false
     /// Refresh is called from the timer, the toggle, Save, and the refresh
     /// button. Without single-flighting, a slow scan started before a toggle
     /// can resume afterwards and publish the pre-toggle decision — the UI then
@@ -50,6 +64,8 @@ final class UsageStore: ObservableObject {
     private var generation = 0
     private var lastPublishedState: LoopState?
     private var lastPublishedPercentage: Int??
+    private var lastPublishedCodexState: LoopState?
+    private var lastPublishedCodexPercentage: Int??
 
     init(startPolling: Bool = true) {
         checkForUnmanagedLoopFile()
@@ -172,6 +188,75 @@ final class UsageStore: ObservableObject {
         loopFileError = result.loopFileError
         estimateError = result.estimateError
         publishWidgetSnapshotIfChanged(result.snapshot)
+
+        if currentSettings.codexEnabled {
+            await refreshCodex(settings: currentSettings, token: token)
+        } else {
+            codexSnapshot = CodexUsageSnapshot()
+            codexError = nil
+            snapshot.codex = nil
+            publishWidgetSnapshotIfChanged(snapshot)
+        }
+    }
+
+    private func refreshCodex(settings: MonitorSettings, token: Int) async {
+        let due = lastCodexAttemptAt.map { Date().timeIntervalSince($0) >= 60 } ?? true
+        if due {
+            // Set before leaving the actor. A Claude file-watcher refresh can
+            // cancel this task, and without the timestamp each replacement
+            // would start another app-server subprocess behind it.
+            lastCodexAttemptAt = .now
+            let fetched = await Task.detached(priority: .utility) {
+                Result { try CodexRateLimitRepository().fetch() }
+            }.value
+            guard token == generation, !Task.isCancelled else { return }
+
+            switch fetched {
+            case .success(let state):
+                lastCodexState = state
+                codexError = nil
+                lastCodexUnavailable = state.windows.isEmpty
+            case .failure(let error as CodexSupportError):
+                codexError = error.safeDescription
+                if case .requestFailed = error { lastCodexUnavailable = true }
+                else { lastCodexUnavailable = false }
+            case .failure:
+                codexError = CodexSupportError.launchFailed.safeDescription
+                lastCodexUnavailable = false
+            }
+        }
+
+        let reading = CodexRateLimitState.reading(
+            from: lastCodexState, unavailable: lastCodexUnavailable)
+        let decision = CodexDecisionEngine.decide(
+            forcedRest: codexForcedRest,
+            reading: reading,
+            thresholds: settings.codexPauseThresholds)
+        let measured: CodexRateLimitState?
+        if case .fresh(let state) = reading { measured = state } else { measured = nil }
+
+        var next = CodexUsageSnapshot()
+        next.enabled = true
+        next.loopEnabled = !codexForcedRest
+        next.loopState = decision.state
+        next.loopStateReason = decision.reason
+        next.primaryUsagePercentage = measured?.primary?.usedPercentage
+        next.primaryDurationMinutes = measured?.primary?.durationMinutes
+        next.primaryResetAt = measured?.primary?.resetsAt
+        next.resumeAt = decision.resetAt
+        next.secondaryUsagePercentage = measured?.secondary?.usedPercentage
+        next.secondaryDurationMinutes = measured?.secondary?.durationMinutes
+        next.secondaryResetAt = measured?.secondary?.resetsAt
+        next.updatedAt = .now
+        codexSnapshot = next
+        snapshot.codex = next
+        publishWidgetSnapshotIfChanged(snapshot)
+
+        do {
+            try CodexGateStore.write(decision)
+        } catch {
+            codexError = "Codex gate state could not be written."
+        }
     }
 
     /// WidgetKit budgets reloads; asking four times a minute forever gets them
@@ -179,8 +264,17 @@ final class UsageStore: ObservableObject {
     private func publishWidgetSnapshotIfChanged(_ next: UsageSnapshot) {
         try? SnapshotStore.write(next)
         let percentage = next.quotaFraction.map { Int($0 * 100) }
-        guard next.loopState != lastPublishedState || percentage != lastPublishedPercentage else { return }
+        let codexState = next.codex?.loopState
+        let codexPercentage = next.codex?.primaryFraction.map { Int($0 * 100) }
+        guard next.loopState != lastPublishedState
+                || percentage != lastPublishedPercentage
+                || codexState != lastPublishedCodexState
+                || codexPercentage != lastPublishedCodexPercentage
+        else { return }
+        lastPublishedState = next.loopState
         lastPublishedPercentage = percentage
+        lastPublishedCodexState = codexState
+        lastPublishedCodexPercentage = codexPercentage
         guard SnapshotStore.isSharingWithWidget else { return }
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -194,6 +288,38 @@ final class UsageStore: ObservableObject {
         // estimate failed, because only the success path republished it.
         snapshot.loopEnabled = enabled
         Task { await refresh() }
+    }
+
+    func setCodexEnabled(_ enabled: Bool) {
+        if !enabled, settings.codexEnabled {
+            do {
+                try CodexGateStore.write(CodexDecision(
+                    state: .resting, reason: "Codex support is off", resetAt: nil))
+            } catch {
+                // Do not present the feature as disabled while an earlier
+                // ACTIVE gate may still be readable by an external schedule.
+                codexError = "Codex could not be disabled because its execution gate could not be stopped."
+                return
+            }
+        }
+        var updated = settings
+        updated.codexEnabled = enabled
+        saveSettings(updated)
+    }
+
+    func setCodexLoopEnabled(_ enabled: Bool) {
+        codexForcedRest = !enabled
+        UserDefaults.standard.set(codexForcedRest, forKey: MonitorSettings.Key.codexForcedRest)
+        codexSnapshot.loopEnabled = enabled
+        Task { await refresh() }
+    }
+
+    func setCodexPauseThreshold(primary: Double? = nil, secondary: Double? = nil) {
+        var updated = settings
+        updated.codexPauseThresholds = PauseThresholds(
+            fiveHour: primary ?? settings.codexPauseThresholds.fiveHour,
+            weekly: secondary ?? settings.codexPauseThresholds.weekly)
+        saveSettings(updated)
     }
 
     // Settings apply immediately, so there is no Save button to forget.

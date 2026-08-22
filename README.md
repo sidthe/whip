@@ -43,8 +43,15 @@ Whip puts a rein on it.
                                    every /loop tick reads this file
 ```
 
-Whip never starts Claude, never runs a loop, and never touches the network. It
-changes one file, and that file changes what the next tick does.
+Whip never starts Claude or runs its loop. The Claude path never touches the
+network: it changes one file, and that file changes what the next tick does.
+The opt-in Codex preview asks the authenticated local Codex process for quota;
+Whip itself still opens no network connection.
+
+> **Codex support is an opt-in preview on `codex-support-preview`.** It reads
+> ChatGPT quota through the local Codex app-server and gates an explicitly
+> scheduled `whip-codex-tick`. The released Claude path remains the default and
+> is unchanged.
 
 ## What it does
 
@@ -63,7 +70,8 @@ changes one file, and that file changes what the next tick does.
   wait for data that is never coming.
 - **Hands you the override** — one switch forces resting whatever the quota says.
 - **A widget** for loop state and burn rate without opening anything.
-- **No network, ever.** One file changes, in your home directory.
+- **No direct network client.** Claude support is entirely local. The Codex
+  preview delegates its authenticated quota request to the installed Codex CLI.
 
 ## The mark
 
@@ -136,6 +144,43 @@ step is idempotent, and it refuses rather than guesses if anything is missing.
 Useful flags: `--prefix ~/Applications` to install elsewhere, `--no-statusline`
 for the app alone, `--unsigned` to skip signing deliberately, `--dry-run` to see
 what it would do.
+
+### Codex preview
+
+The preview requires Codex, plus the canonical
+`credentials-scanner` clone. It is deliberately not installed by default:
+
+```bash
+CREDENTIALS_SCANNER_DIR=~/Development/projects/credentials-scanner \
+  ./scripts/install.sh --codex
+```
+
+This installs `~/.codex/whip/whip-codex-tick` and merges one `PreToolUse` Bash
+hook into `~/.codex/hooks.json`, after running the scanner's self-tests. Review
+and trust that hook on the first Codex launch. Existing hook configuration is
+preserved and backed up.
+
+Enable **Codex preview** in Whip Settings, then invoke the gate from the external
+schedule of your choice, in the repository it should work on:
+
+```bash
+cd ~/code/my-project
+~/.codex/whip/whip-codex-tick
+```
+
+Whip does not create that schedule. A resting tick exits before Codex starts; an
+active tick starts exactly one sandboxed `codex exec` turn.
+
+Whip projects only quota percentages, window durations, reset instants, and a
+local timestamp from app-server. It does not persist raw protocol messages,
+account identifiers, email, auth tokens, session ids, transcript paths, or the
+repository path. The execution gate state contains only work/rest state and
+times.
+
+The publishing hook delegates to the canonical credentials scanner and
+abbreviates home paths in feedback. This is defence in depth, not a claim that
+arbitrary prose or pixels can be proven free of PII. Strict repositories should
+also use `.secretscanpolicy`, installed Git hooks, CI scanning, and manual review.
 
 Then open it:
 

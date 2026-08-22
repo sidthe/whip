@@ -9,7 +9,8 @@ struct WhipApp: App {
             UsagePopoverView()
                 .environmentObject(usageStore)
         } label: {
-            UsageMenuBarLabel(snapshot: usageStore.snapshot)
+            UsageMenuBarLabel(snapshot: usageStore.snapshot,
+                              codexSnapshot: usageStore.codexSnapshot)
         }
         .menuBarExtraStyle(.window)
 

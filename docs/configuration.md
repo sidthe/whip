@@ -11,6 +11,27 @@ checkbox.
 | Manage `~/.claude/loop.md` | on | Off leaves the file completely alone. Nothing is written and the existing content stays. |
 | Claude projects | `~/.claude/projects` | Where the `*.jsonl` transcripts live, used for the local cost estimate. Not used for quota. |
 | Autonomous Loop (menu bar) | on | Off forces the resting state whatever the quota says. |
+| Codex preview | off | Reads Codex quota through app-server and writes the minimal Codex execution-gate state. |
+| Codex primary threshold | 85% | Rests only Codex when its primary window reaches this value. |
+| Codex secondary threshold | 95% | Rests only Codex when its secondary window reaches this value. |
+
+## Codex preview privacy boundary
+
+Codex support is disabled by default. When enabled, Whip launches
+`codex app-server --stdio` for a bounded quota request and keeps only
+`usedPercent`, `windowDurationMins`, `resetsAt`, and the local capture time.
+Raw JSON, stderr, account metadata, session ids, transcript paths, and absolute
+home paths are neither persisted nor logged.
+
+The opt-in installer flag `--codex` installs an execution helper and a Codex
+PreToolUse adapter. The adapter contains no scan rules; it delegates to the
+canonical `credentials-scanner`, fails closed when that scanner or the hook
+payload is unavailable, and abbreviates the home directory in scanner feedback.
+
+The scanner detects high-confidence credentials and structured personal data.
+It cannot prove arbitrary text, images, or documents contain no private data.
+Use repository `.secretscanpolicy` rules to forbid opaque artifact types, and
+keep the repository hooks and CI workflow installed.
 
 ## Constants worth knowing
 
