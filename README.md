@@ -149,29 +149,14 @@ what it would do.
 
 ### Codex support (opt-in)
 
-Codex support requires Codex, plus the canonical
-`credentials-scanner` clone. It is deliberately not installed by default:
+Install Whip normally, then enable **Codex support** in Settings. Quota viewing
+requires only an authenticated local Codex CLI. Whip does not scrape Codex auth,
+session, transcript, or repository files.
 
-```bash
-CREDENTIALS_SCANNER_DIR=~/Development/projects/credentials-scanner \
-  ./scripts/install.sh --codex
-```
-
-This installs `~/.codex/whip/whip-codex-tick` and merges one `PreToolUse` Bash
-hook into `~/.codex/hooks.json`, after running the scanner's self-tests. Review
-and trust that hook on the first Codex launch. Existing hook configuration is
-preserved and backed up.
-
-Enable **Codex support** in Whip Settings, then invoke the gate from the external
-schedule of your choice, in the repository it should work on:
-
-```bash
-cd ~/code/my-project
-~/.codex/whip/whip-codex-tick
-```
-
-Whip does not create that schedule. A resting tick exits before Codex starts; an
-active tick starts exactly one sandboxed `codex exec` turn.
+Whip can also maintain an execution-gate decision for external Codex automation,
+but the automation helper requires a separately provisioned publishing guard.
+That dependency is not publicly distributed, so it is deliberately not part of
+the public installation instructions.
 
 Whip projects only quota percentages, window durations, reset instants, and a
 local timestamp from app-server. It does not persist raw protocol messages,
@@ -185,10 +170,9 @@ by app-server—so a seven-day allocation is labelled **Weekly**, not “primary
 The widget gallery offers separate **Whip — Claude** and **Whip — Codex**
 widgets instead of mixing both providers into one view.
 
-The publishing hook delegates to the canonical credentials scanner and
-abbreviates home paths in feedback. This is defence in depth, not a claim that
-arbitrary prose or pixels can be proven free of PII. Strict repositories should
-also use `.secretscanpolicy`, installed Git hooks, CI scanning, and manual review.
+No automated scanner can prove arbitrary prose or pixels contain no PII. Strict
+repositories should also use `.secretscanpolicy`, installed Git hooks, CI
+scanning, and manual review.
 
 Then open it:
 

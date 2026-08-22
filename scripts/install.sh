@@ -21,7 +21,7 @@ SIGNED=1
 INSTALL_CODEX=0
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
-CREDENTIALS_SCANNER_DIR="${CREDENTIALS_SCANNER_DIR:-$HOME/Development/projects/credentials-scanner}"
+CREDENTIALS_SCANNER_DIR="${CREDENTIALS_SCANNER_DIR:-}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -101,8 +101,10 @@ command -v jq >/dev/null 2>&1 ||
 
 if ((INSTALL_CODEX)); then
   command -v codex >/dev/null 2>&1 || die "Codex is not installed or is not on PATH"
+  [[ -n $CREDENTIALS_SCANNER_DIR ]] ||
+    die "Codex automation requires a separately provisioned publishing guard; it is not part of the public installation."
   [[ -f $CREDENTIALS_SCANNER_DIR/secret_scan.py ]] ||
-    die "Codex preview requires the canonical credentials scanner. Set CREDENTIALS_SCANNER_DIR to its clone."
+    die "the configured Codex publishing guard is unavailable"
   [[ -f $CREDENTIALS_SCANNER_DIR/claude-code/pretooluse-git-guard.py ]] ||
     die "the credentials scanner's PreToolUse guard is missing"
   if ((!DRY_RUN)); then

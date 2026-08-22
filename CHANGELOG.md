@@ -16,9 +16,9 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
   settings, status, thresholds, autonomous-loop control, and independently
   addable widgets. Either provider can be disabled without hiding its settings
   tab, and disabling both leaves a clear route back to Settings.
-- **Mandatory Codex publishing guard.** `./scripts/install.sh --codex` installs a
-  fail-closed adapter to the canonical `credentials-scanner` and a quota-aware
-  `~/.codex/whip/whip-codex-tick` helper.
+- **Codex execution-gate integration.** Whip can gate an externally scheduled
+  Codex tick. Its automation helper requires a separately provisioned publishing
+  guard and is not part of the public installation instructions.
 
 ### Changed
 - Settings now puts the global login option first, gives each provider an
