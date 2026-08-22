@@ -195,9 +195,10 @@ struct CodexRateLimitRepository: Sendable {
                 }
                 let chunk = output.fileHandleForReading.availableData
                 guard !chunk.isEmpty else {
-                    if process.terminationReason == .uncaughtSignal {
-                        throw CodexSupportError.timedOut
-                    }
+                    // `terminationReason` raises an Objective-C exception when
+                    // stdout has reached EOF but Process still reports itself
+                    // as running. That race cannot be caught by Swift and used
+                    // to crash Whip when Codex support was first enabled.
                     throw CodexSupportError.invalidResponse
                 }
                 buffer.append(chunk)

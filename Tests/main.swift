@@ -1107,6 +1107,25 @@ withTemporaryDirectory("Codex app-server transport") { directory in
     equal(fetched.capturedAt, now, "the repository timestamps the local capture")
 }
 
+withTemporaryDirectory("Codex app-server early EOF") { directory in
+    let fake = directory.appendingPathComponent("fake-codex")
+    let script = #"""
+    #!/bin/sh
+    exec 1>&-
+    sleep 1
+    """#
+    try script.write(to: fake, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    let repository = CodexRateLimitRepository(
+        timeout: 2, executableURL: fake, arguments: [], environment: [:])
+    do {
+        _ = try repository.fetch(now: now)
+        fail("early app-server EOF is rejected")
+    } catch let error as CodexSupportError {
+        equal(error, .invalidResponse, "early app-server EOF returns an error instead of crashing")
+    }
+}
+
 // MARK: - Which build is running
 
 section("BuildInfo")
@@ -1136,7 +1155,7 @@ equal(BuildInfo.isApplicationsPath("/Users/samantha/Applications/Whip.app", home
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 230
+let expectedChecks = 231
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")
