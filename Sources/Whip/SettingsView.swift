@@ -51,6 +51,8 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            generalSection
+
             Section {
                 Picker("Provider", selection: $selectedProviderRaw) {
                     Text("Claude").tag(AgentProvider.claude.rawValue)
@@ -60,12 +62,16 @@ struct SettingsView: View {
                 .labelsHidden()
             }
 
+            providerStatusSection
+
             if selectedProvider == .codex {
                 codexSection
             } else {
                 loopSection
-                quotaSection
-                estimateSection
+                if store.settings.claudeEnabled {
+                    quotaSection
+                    estimateSection
+                }
             }
             aboutSection
         }
@@ -83,18 +89,34 @@ struct SettingsView: View {
         AgentProvider(rawValue: selectedProviderRaw) ?? .claude
     }
 
-    // MARK: - Loop
+    private var generalSection: some View {
+        Section {
+            Toggle("Start Whip at login", isOn: Binding(
+                get: { launchAtLogin.isEnabled },
+                set: { launchAtLogin.set($0) }
+            ))
+            .disabled(!BuildInfo.isInstalled)
+            .help("Whip must be running to update either provider's autonomous-loop state when quota resets.")
 
-    private var loopSection: some View {
+            if let failure = launchAtLogin.failure {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("General")
+        }
+    }
+
+    private var providerStatusSection: some View {
         Section {
             HStack(spacing: 10) {
-                WhipMark(state: store.snapshot.loopState)
+                WhipMark(state: providerState)
                     .frame(width: 22, height: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(store.snapshot.loopState.displayName)
-                        .font(.body.weight(.medium))
-                    if !store.snapshot.loopStateReason.isEmpty {
-                        Text(store.snapshot.loopStateReason)
+                    Text(providerStateName).font(.body.weight(.medium))
+                    if !providerStatusDetail.isEmpty {
+                        Text(providerStatusDetail)
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -102,47 +124,86 @@ struct SettingsView: View {
             }
             .padding(.vertical, 2)
 
-            Toggle("Start Whip at login", isOn: Binding(
-                get: { launchAtLogin.isEnabled },
-                set: { launchAtLogin.set($0) }
-            ))
-            // A build outside Applications must not become a login item: the
-            // path it would register is one the next build deletes, leaving an
-            // entry with no icon that Whip cannot remove. See the About
-            // section, which says where this copy is running from.
-            .disabled(!BuildInfo.isInstalled)
-            .help("""
-                While Whip is not running nothing maintains the loop file, so a                 loop left resting has nothing to switch it back when the quota                 returns.
-                """)
-            if let failure = launchAtLogin.failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
+            if selectedProvider == .codex, let error = store.codexError {
+                Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(Brand.paused)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        } header: {
+            Text("Status")
+        }
+    }
 
-            Toggle("Manage the loop file", isOn: Binding(
-                get: { store.settings.managesLoopFile },
-                set: { store.setManagesLoopFile($0) }
+    private var providerState: LoopState {
+        if selectedProvider == .codex {
+            return store.settings.codexEnabled ? store.codexSnapshot.loopState : .unmanaged
+        }
+        return store.settings.claudeEnabled ? store.snapshot.loopState : .unmanaged
+    }
+
+    private var providerStateName: String {
+        switch selectedProvider {
+        case .claude where !store.settings.claudeEnabled: "Off"
+        case .codex where !store.settings.codexEnabled: "Off"
+        default: providerState.displayName
+        }
+    }
+
+    private var providerStatusDetail: String {
+        if selectedProvider == .codex {
+            guard store.settings.codexEnabled else { return "Enable Codex support below to read quota." }
+            if store.codexSnapshot.loopState == .resting,
+               let resume = store.codexSnapshot.resumeAt {
+                return "Resumes \(settingsResetText(resume))"
+            }
+            return store.codexSnapshot.loopStateReason
+        }
+        guard store.settings.claudeEnabled else { return "Enable Claude support below to read quota." }
+        if store.snapshot.loopState == .resting, let resume = store.snapshot.resetAt {
+            return "Resumes \(settingsResetText(resume))"
+        }
+        return store.snapshot.loopStateReason
+    }
+
+    private func settingsResetText(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+
+    // MARK: - Loop
+
+    private var loopSection: some View {
+        Section {
+            Toggle("Enable Claude support", isOn: Binding(
+                get: { store.settings.claudeEnabled },
+                set: { store.setClaudeEnabled($0) }
             ))
-            .help("""
-                Whip keeps ~/.claude/loop.md in one of two states: work the \
-                backlog while there is quota, rest when there is none. Turn this \
-                off to leave the file completely alone.
-                """)
 
-            thresholdSlider(
+            if store.settings.claudeEnabled {
+                Toggle("Manage the loop file", isOn: Binding(
+                    get: { store.settings.managesLoopFile },
+                    set: { store.setManagesLoopFile($0) }
+                ))
+                .help("""
+                    Whip keeps ~/.claude/loop.md in one of two states: work the \
+                    backlog while there is quota, rest when there is none. Turn this \
+                    off to leave the file completely alone.
+                    """)
+
+                thresholdSlider(
                 "5-hour threshold",
                 value: store.settings.pauseThresholds.fiveHour,
+                enabled: store.settings.claudeEnabled && store.settings.managesLoopFile,
                 help: "How much of the 5-hour window the loop may spend before Whip rests it."
             ) { store.setPauseThreshold(fiveHour: $0) }
 
-            thresholdSlider(
+                thresholdSlider(
                 "Weekly threshold",
                 value: store.settings.pauseThresholds.weekly,
+                enabled: store.settings.claudeEnabled && store.settings.managesLoopFile,
                 help: "Independent of the 5-hour threshold — a lower weekly one keeps the rest of the week for you."
             ) { store.setPauseThreshold(weekly: $0) }
 
-            LabeledContent("File") {
+                LabeledContent("File") {
                 HStack(spacing: 6) {
                     // Abbreviated, like the transcripts row beneath it. The
                     // absolute form put the account's short username on screen
@@ -161,9 +222,9 @@ struct SettingsView: View {
                 }
             }
 
-            HStack {
+                HStack {
                 Button("Write now") { store.writeLoopFileNow() }
-                    .disabled(!store.settings.managesLoopFile)
+                    .disabled(!store.settings.claudeEnabled || !store.settings.managesLoopFile)
                 if let message = store.loopFileMessage {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
@@ -171,10 +232,11 @@ struct SettingsView: View {
                 Spacer()
             }
 
-            if let loopFileError = store.loopFileError {
-                Label(loopFileError, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Brand.paused)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let loopFileError = store.loopFileError {
+                    Label(loopFileError, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(Brand.paused)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         } header: {
             Text("Loop")
@@ -182,9 +244,11 @@ struct SettingsView: View {
             // Quoting thresholds at someone who has no windows to cross states
             // a rule that cannot fire, which reads as a promise Whip is failing
             // to keep.
-            Text(store.snapshot.hasNoPlanQuota
-                 ? "There is no quota window to rest for on this account, so the loop keeps working. The menu-bar switch forces resting regardless."
-                 : "Rests at \(Int(store.settings.pauseThresholds.fiveHour))% of the 5-hour quota or \(Int(store.settings.pauseThresholds.weekly))% of the weekly one, until that window resets. Whichever comes first; the two are independent. The menu-bar switch forces resting regardless.")
+            Text(!store.settings.claudeEnabled
+                 ? "Claude quota reading and transcript estimation are off. A Whip-managed loop is kept resting until Claude support is enabled again."
+                 : store.snapshot.hasNoPlanQuota
+                    ? "There is no quota window to rest for on this account, so the loop keeps working. The menu-bar switch forces resting regardless."
+                    : "Rests at \(Int(store.settings.pauseThresholds.fiveHour))% of the 5-hour quota or \(Int(store.settings.pauseThresholds.weekly))% of the weekly one, until that window resets. Whichever comes first; the two are independent. The menu-bar switch forces resting regardless.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -253,17 +317,6 @@ struct SettingsView: View {
             ))
 
             if store.settings.codexEnabled {
-                HStack {
-                    Label(store.codexSnapshot.loopState.displayName, systemImage: "terminal")
-                    Spacer()
-                    if let used = store.codexSnapshot.primaryUsagePercentage {
-                        Text("\(store.codexSnapshot.primaryLabel) \(Int(used.rounded()))% used")
-                            .monospacedDigit()
-                    }
-                }
-                Text(store.codexSnapshot.loopStateReason)
-                    .font(.caption).foregroundStyle(.secondary)
-
                 thresholdSlider(
                     "\(store.codexSnapshot.primaryLabel) threshold",
                     value: store.settings.codexPauseThresholds.fiveHour,
@@ -281,15 +334,11 @@ struct SettingsView: View {
                     ) { store.setCodexPauseThreshold(secondary: $0) }
                 }
 
-                if let error = store.codexError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(Brand.paused)
-                }
             }
         } header: {
-            Text("Codex preview")
+            Text("Loop")
         } footer: {
-            Text("Reads quota-only fields through the local Codex app-server. Install the execution gate and mandatory credentials-scanner hook with `./scripts/install.sh --codex`; Whip never stores account, session, transcript, or repository identity in its gate state.")
+            Text("Whip gates automation you schedule; it does not schedule Codex. Run ~/.codex/whip/whip-codex-tick from the intended repository on each scheduled tick. Install it and the mandatory credentials-scanner hook with `./scripts/install.sh --codex`. Whip reads quota-only fields and never stores account, session, transcript, or repository identity in its gate state.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

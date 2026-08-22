@@ -174,7 +174,26 @@ MainActor.assumeIsolated {
     renderFitting(SettingsView().environmentObject(codexPreview),
            width: 520,
            to: output.appendingPathComponent("settings-codex.png"))
+
+    codexPreview.previewSettings.claudeEnabled = false
+    renderFitting(UsagePopoverView().environmentObject(codexPreview),
+           width: 340,
+           to: output.appendingPathComponent("popover-codex-only.png"))
+    codexPreview.previewSettings.claudeEnabled = true
     UserDefaults.standard.set(AgentProvider.claude.rawValue, forKey: "selectedProvider")
+
+    let noProviders = store { snapshot in
+        snapshot.loopState = .unmanaged
+        snapshot.loopStateReason = "Claude support is off"
+    }
+    noProviders.previewSettings.claudeEnabled = false
+    noProviders.previewSettings.codexEnabled = false
+    renderFitting(UsagePopoverView().environmentObject(noProviders),
+           width: 340,
+           to: output.appendingPathComponent("popover-no-providers.png"))
+    renderFitting(SettingsView().environmentObject(noProviders),
+           width: 520,
+           to: output.appendingPathComponent("settings-claude-disabled.png"))
 
     // The case the rows read past: plenty of the 5-hour window left, and the
     // week nearly gone. The ring has to be the thing that says so.
@@ -237,7 +256,9 @@ MainActor.assumeIsolated {
            width: 520,
            to: output.appendingPathComponent("settings-no-quota.png"))
     render(UsageMenuBarLabel(snapshot: noQuota.snapshot,
-                             codexSnapshot: CodexUsageSnapshot()).padding(6),
+                             codexSnapshot: CodexUsageSnapshot(),
+                             claudeEnabled: true,
+                             codexEnabled: false).padding(6),
            size: CGSize(width: 90, height: 30),
            to: output.appendingPathComponent("menubar-no-quota.png"))
 

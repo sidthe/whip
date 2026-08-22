@@ -145,9 +145,9 @@ final class UsageStore: ObservableObject {
         // Scanning transcripts is the only expensive thing Whip does, and it
         // feeds a cost estimate rather than any decision. Once every five
         // minutes is plenty; the quota check is what needs to be prompt.
-        var estimate = lastEstimate
+        var estimate = currentSettings.claudeEnabled ? lastEstimate : nil
         let scanIsDue = lastScan.map { Date().timeIntervalSince($0) >= 300 } ?? true
-        if scanIsDue || estimate == nil {
+        if currentSettings.claudeEnabled && (scanIsDue || estimate == nil) {
             // The estimate covers the same window the quota does, when one is
             // known, instead of an invented daily boundary.
             let windowStart = OfficialRateLimitState.load()?.fiveHourResetAt
@@ -167,12 +167,37 @@ final class UsageStore: ObservableObject {
         // A refresh that started earlier must not overwrite a newer one.
         guard token == generation, !Task.isCancelled else { return }
 
-        let result = engine.refresh(.init(
-            settings: currentSettings,
-            forcedRest: forcedRest,
-            estimate: estimate,
-            previousLoopState: snapshot.loopState
-        ))
+        let result: RefreshResult
+        if currentSettings.claudeEnabled {
+            result = engine.refresh(.init(
+                settings: currentSettings,
+                forcedRest: forcedRest,
+                estimate: estimate,
+                previousLoopState: snapshot.loopState
+            ))
+        } else {
+            // Off means no transcript scan and no quota-file read. If Whip
+            // owns loop.md, leave it safely resting before going quiet.
+            var writeError: String?
+            if currentSettings.managesLoopFile {
+                do {
+                    try LoopFileController.write(
+                        .init(state: .resting, reason: "Claude support is off"),
+                        resumeAt: nil,
+                        to: LoopFileController.fileURL)
+                } catch {
+                    writeError = UsageEngine.describe(error)
+                }
+            }
+            let off = UsageSnapshot(provenance: .unknown,
+                                    loopEnabled: false,
+                                    loopState: .unmanaged,
+                                    loopStateReason: "Claude support is off")
+            result = RefreshResult(snapshot: off,
+                                   loopFileError: writeError,
+                                   estimateError: nil,
+                                   loopStateChanged: snapshot.loopState != .unmanaged)
+        }
 
         if result.loopStateChanged {
             Log.loop.notice("""
@@ -305,6 +330,13 @@ final class UsageStore: ObservableObject {
         if enabled { lastCodexAttemptAt = nil }
         var updated = settings
         updated.codexEnabled = enabled
+        saveSettings(updated)
+    }
+
+    func setClaudeEnabled(_ enabled: Bool) {
+        var updated = settings
+        updated.claudeEnabled = enabled
+        if enabled { lastScan = nil }
         saveSettings(updated)
     }
 

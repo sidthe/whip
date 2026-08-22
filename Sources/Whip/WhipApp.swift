@@ -10,7 +10,9 @@ struct WhipApp: App {
                 .environmentObject(usageStore)
         } label: {
             UsageMenuBarLabel(snapshot: usageStore.snapshot,
-                              codexSnapshot: usageStore.codexSnapshot)
+                              codexSnapshot: usageStore.codexSnapshot,
+                              claudeEnabled: usageStore.settings.claudeEnabled,
+                              codexEnabled: usageStore.settings.codexEnabled)
         }
         .menuBarExtraStyle(.window)
 

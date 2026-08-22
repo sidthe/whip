@@ -8,10 +8,12 @@ checkbox.
 
 | Setting | Default | What it does |
 |---|---|---|
+| Start Whip at login | off | Keeps enabled provider monitors available across restarts. This is global, not provider-specific. |
+| Claude support | on | Reads Claude quota and local transcript estimates. Off stops both and safely rests a Whip-managed Claude loop. |
 | Manage `~/.claude/loop.md` | on | Off leaves the file completely alone. Nothing is written and the existing content stays. |
 | Claude projects | `~/.claude/projects` | Where the `*.jsonl` transcripts live, used for the local cost estimate. Not used for quota. |
 | Autonomous Loop (menu bar) | on | Off forces the resting state whatever the quota says. |
-| Codex preview | off | Reads Codex quota through app-server and writes the minimal Codex execution-gate state. |
+| Codex support | off | Reads Codex quota through app-server and writes the minimal Codex execution-gate state. |
 | First Codex window threshold | 85% | Rests only Codex when its first reported window reaches this value. The UI names it from its real duration, such as Weekly. |
 | Additional Codex window threshold | 95% | Appears only when Codex reports another window and uses that window's real duration as its label. |
 
@@ -27,7 +29,9 @@ The GUI resolves Codex without running a login shell: first from its inherited
 `PATH`, then from the standard user-local, Homebrew, and `/usr/local` install
 locations. Raw paths never appear in the UI or error reports.
 
-The popover and Settings keep Claude and Codex on separate provider tabs. The
+The popover and Settings keep Claude and Codex on separate provider tabs. Each
+provider can be enabled independently; disabled providers disappear from the
+popover, while Settings always keeps both tabs available so they can be restored. The
 widget gallery likewise offers **Whip — Claude** and **Whip — Codex** as separate
 widgets; add both if both providers should remain visible at a glance.
 

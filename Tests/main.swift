@@ -1078,8 +1078,10 @@ let gateText = gateData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
 check(gateText.contains("schemaVersion") && !gateText.contains("path") && !gateText.contains("account"),
       "the execution gate persists no repository or account identity")
 equal(MonitorSettings.defaults.codexEnabled, false, "Codex support defaults off after upgrade")
+equal(MonitorSettings.defaults.claudeEnabled, true, "Claude support stays on after upgrade")
 if let legacy = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","managesLoopFile":true}"#) {
     equal(legacy.codexEnabled, false, "legacy settings keep the Codex preview disabled")
+    equal(legacy.claudeEnabled, true, "legacy settings keep Claude enabled")
 } else {
     fail("legacy settings with no Codex keys decode")
 }
@@ -1165,7 +1167,7 @@ equal(BuildInfo.isApplicationsPath("/Users/samantha/Applications/Whip.app", home
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 232
+let expectedChecks = 234
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

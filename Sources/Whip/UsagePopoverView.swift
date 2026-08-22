@@ -9,6 +9,8 @@ import AppKit
 struct UsageMenuBarLabel: View {
     let snapshot: UsageSnapshot
     let codexSnapshot: CodexUsageSnapshot
+    let claudeEnabled: Bool
+    let codexEnabled: Bool
     @AppStorage("selectedProvider") private var selectedProviderRaw = AgentProvider.claude.rawValue
 
     var body: some View {
@@ -24,27 +26,40 @@ struct UsageMenuBarLabel: View {
             .frame(width: 18, height: 18)
             // Empty for a session with no plan quota, where the mark alone is
             // the whole story. An empty Text would still take the spacing.
-            if !menuText.isEmpty {
+            if !menuText.isEmpty || enabledProviders.count > 1 {
                 Text(menuText)
                     .monospacedDigit()
+                    // MenuBarExtra anchors its window to the full label. A
+                    // percentage and a reset time have different natural
+                    // widths, so switching providers used to slide the whole
+                    // popover sideways beneath the pointer.
+                    .frame(width: 44, alignment: .trailing)
             }
         }
         .accessibilityLabel(accessibility)
     }
 
-    private var selectedProvider: AgentProvider {
-        guard codexSnapshot.enabled,
-              let provider = AgentProvider(rawValue: selectedProviderRaw)
-        else { return .claude }
-        return provider
+    private var enabledProviders: [AgentProvider] {
+        AgentProvider.allCases.filter {
+            $0 == .claude ? claudeEnabled : codexEnabled
+        }
+    }
+
+    private var selectedProvider: AgentProvider? {
+        let stored = AgentProvider(rawValue: selectedProviderRaw)
+        return enabledProviders.first(where: { $0 == stored }) ?? enabledProviders.first
     }
 
     private var selectedState: LoopState {
-        selectedProvider == .codex ? codexSnapshot.loopState : snapshot.loopState
+        switch selectedProvider {
+        case .claude: snapshot.loopState
+        case .codex: codexSnapshot.loopState
+        case nil: .unmanaged
+        }
     }
 
     private var otherProviderIsResting: Bool {
-        codexSnapshot.enabled && (
+        enabledProviders.count > 1 && (
             selectedProvider == .claude
                 ? codexSnapshot.loopState == .resting
                 : snapshot.loopState == .resting
@@ -60,10 +75,11 @@ struct UsageMenuBarLabel: View {
             return codexSnapshot.primaryFraction
                 .map { "\(Int(($0 * 100).rounded()))%" } ?? "—"
         }
-        return snapshot.menuBarText()
+        return selectedProvider == .claude ? snapshot.menuBarText() : ""
     }
 
     private var accessibility: String {
+        guard let selectedProvider else { return "Whip, no providers enabled" }
         let loop = "Whip, \(selectedProvider.displayName), loop \(selectedState.displayName.lowercased())"
         let other = otherProviderIsResting ? ", other provider resting" : ""
         if selectedProvider == .codex {
@@ -89,16 +105,20 @@ struct UsagePopoverView: View {
     @EnvironmentObject private var store: UsageStore
     @AppStorage("selectedProvider") private var selectedProviderRaw = AgentProvider.claude.rawValue
 
-    private var selectedProvider: AgentProvider {
-        guard store.codexSnapshot.enabled,
-              let provider = AgentProvider(rawValue: selectedProviderRaw)
-        else { return .claude }
-        return provider
+    private var enabledProviders: [AgentProvider] {
+        AgentProvider.allCases.filter {
+            $0 == .claude ? store.settings.claudeEnabled : store.settings.codexEnabled
+        }
+    }
+
+    private var selectedProvider: AgentProvider? {
+        let stored = AgentProvider(rawValue: selectedProviderRaw)
+        return enabledProviders.first(where: { $0 == stored }) ?? enabledProviders.first
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if store.codexSnapshot.enabled { providerPicker }
+            if enabledProviders.count > 1 { providerPicker }
 
             if selectedProvider == .claude, let url = store.pendingLoopFileAdoption {
                 adoptionPrompt(url)
@@ -108,6 +128,7 @@ struct UsagePopoverView: View {
             switch selectedProvider {
             case .claude: claudePage
             case .codex: codexPage
+            case nil: noProvidersPage
             }
 
             Divider()
@@ -118,7 +139,7 @@ struct UsagePopoverView: View {
                     set: { store.setCodexLoopEnabled($0) }
                 ))
                 .font(.headline)
-            } else {
+            } else if selectedProvider == .claude {
                 Toggle("Claude autonomous loop", isOn: Binding(
                     get: { store.snapshot.loopEnabled },
                     set: { store.setLoopEnabled($0) }
@@ -141,11 +162,22 @@ struct UsagePopoverView: View {
 
     private var providerPicker: some View {
         Picker("Provider", selection: $selectedProviderRaw) {
-            Text("Claude").tag(AgentProvider.claude.rawValue)
-            Text("Codex").tag(AgentProvider.codex.rawValue)
+            ForEach(enabledProviders, id: \.rawValue) { provider in
+                Text(provider == .claude ? "Claude" : "Codex").tag(provider.rawValue)
+            }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+    }
+
+    private var noProvidersPage: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("No providers enabled", systemImage: "pause.circle")
+                .font(.headline)
+            Text("Enable Claude or Codex in Settings to monitor quota and manage an autonomous loop.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var claudePage: some View {
@@ -341,20 +373,24 @@ struct UsagePopoverView: View {
     private var problems: [String] {
         switch selectedProvider {
         case .claude: [store.loopFileError, store.estimateError].compactMap { $0 }
-        case .codex: []
+        case .codex, nil: []
         }
     }
 
     private var footer: some View {
         HStack {
-            Text("Updated \(selectedUpdatedAt, style: .relative) ago")
-                .font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Button { Task { await store.refresh(rescanTranscripts: true) } } label: {
-                Image(systemName: "arrow.clockwise")
+            if selectedProvider != nil {
+                Text("Updated \(selectedUpdatedAt, style: .relative) ago")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderless)
-            .help("Refresh now")
+            Spacer()
+            if selectedProvider != nil {
+                Button { Task { await store.refresh(rescanTranscripts: true) } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .help("Refresh now")
+            }
             settingsButton
             Button("Quit") { NSApp.terminate(nil) }
                 .buttonStyle(.borderless)
@@ -362,7 +398,11 @@ struct UsagePopoverView: View {
     }
 
     private var selectedUpdatedAt: Date {
-        selectedProvider == .codex ? store.codexSnapshot.updatedAt : store.snapshot.updatedAt
+        switch selectedProvider {
+        case .claude: store.snapshot.updatedAt
+        case .codex: store.codexSnapshot.updatedAt
+        case nil: .now
+        }
     }
 
     @ViewBuilder
