@@ -131,6 +131,7 @@ try? FileManager.default.createDirectory(at: output, withIntermediateDirectories
 BuildInfo.preview = BuildInfo.Preview(version: "0.6.0", build: "1", location: nil)
 
 MainActor.assumeIsolated {
+    UserDefaults.standard.set(AgentProvider.claude.rawValue, forKey: "selectedProvider")
     let working = store {
         $0.officialUsagePercentage = 62
         $0.officialWeeklyUsagePercentage = 36
@@ -157,21 +158,23 @@ MainActor.assumeIsolated {
         enabled: true,
         loopEnabled: true,
         loopState: .resting,
-        loopStateReason: "Codex 5-hour quota at 88% — resting",
+        loopStateReason: "Codex weekly quota at 88% — resting",
         primaryUsagePercentage: 88,
-        primaryDurationMinutes: 300,
-        primaryResetAt: Date().addingTimeInterval(1800),
-        resumeAt: Date().addingTimeInterval(1800),
-        secondaryUsagePercentage: 51,
-        secondaryDurationMinutes: 10080,
-        secondaryResetAt: Date().addingTimeInterval(180_000),
+        primaryDurationMinutes: 10080,
+        primaryResetAt: Date().addingTimeInterval(180_000),
+        resumeAt: Date().addingTimeInterval(180_000),
+        secondaryUsagePercentage: nil,
+        secondaryDurationMinutes: nil,
+        secondaryResetAt: nil,
         updatedAt: .now)
+    UserDefaults.standard.set(AgentProvider.codex.rawValue, forKey: "selectedProvider")
     renderFitting(UsagePopoverView().environmentObject(codexPreview),
            width: 340,
            to: output.appendingPathComponent("popover-codex.png"))
     renderFitting(SettingsView().environmentObject(codexPreview),
            width: 520,
            to: output.appendingPathComponent("settings-codex.png"))
+    UserDefaults.standard.set(AgentProvider.claude.rawValue, forKey: "selectedProvider")
 
     // The case the rows read past: plenty of the 5-hour window left, and the
     // week nearly gone. The ring has to be the thing that says so.
@@ -310,16 +313,16 @@ MainActor.assumeIsolated {
 
     // The widget is the surface glanced at without opening anything, so its
     // wrong states are the ones nobody notices. Both are rendered here.
-    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: working.snapshot)),
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: working.snapshot), provider: .claude),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-working.png"))
-    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: noQuota.snapshot)),
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: noQuota.snapshot), provider: .claude),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-no-quota.png"))
-    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: rolledOver.snapshot)),
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: rolledOver.snapshot), provider: .claude),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-rolled-over.png"))
-    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: codexPreview.snapshot)),
+    render(WhipWidgetView(entry: UsageEntry(date: .now, snapshot: codexPreview.snapshot), provider: .codex),
            size: CGSize(width: 170, height: 170),
            to: output.appendingPathComponent("widget-codex.png"))
 }

@@ -1012,7 +1012,7 @@ if let codex = try? CodexRateLimitState.decodeAppServerResponse(codexPayload, ca
           "the primary reset is projected")
     equal(codex.secondary?.usedPercentage, 73, "the secondary window is projected")
     equal(codex.primary?.label, "5-hour", "a five-hour window gets a useful label")
-    equal(codex.secondary?.label, "Week", "a seven-day window gets a useful label")
+    equal(codex.secondary?.label, "Weekly", "a seven-day window gets a useful label")
     equal(CodexRateLimitState.reading(from: codex, now: now), .fresh(codex),
           "a recent capture is fresh")
     equal(CodexRateLimitState.reading(from: codex, now: now.addingTimeInterval(901)), .stale(codex),
@@ -1122,8 +1122,18 @@ withTemporaryDirectory("Codex app-server early EOF") { directory in
         _ = try repository.fetch(now: now)
         fail("early app-server EOF is rejected")
     } catch let error as CodexSupportError {
-        equal(error, .invalidResponse, "early app-server EOF returns an error instead of crashing")
+        equal(error, .unexpectedEOF, "early app-server EOF returns an error instead of crashing")
     }
+}
+
+withTemporaryDirectory("Codex executable discovery") { directory in
+    let localBin = directory.appendingPathComponent(".local/bin", isDirectory: true)
+    try FileManager.default.createDirectory(at: localBin, withIntermediateDirectories: true)
+    let executable = localBin.appendingPathComponent("codex")
+    try "#!/bin/sh\n".write(to: executable, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+    equal(CodexExecutableLocator.locate(environment: ["PATH": "/usr/bin"], home: directory),
+          executable, "GUI discovery finds Codex in the user-local bin directory")
 }
 
 // MARK: - Which build is running
@@ -1155,7 +1165,7 @@ equal(BuildInfo.isApplicationsPath("/Users/samantha/Applications/Whip.app", home
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 231
+let expectedChecks = 232
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

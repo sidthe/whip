@@ -302,6 +302,7 @@ final class UsageStore: ObservableObject {
                 return
             }
         }
+        if enabled { lastCodexAttemptAt = nil }
         var updated = settings
         updated.codexEnabled = enabled
         saveSettings(updated)

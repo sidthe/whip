@@ -25,10 +25,7 @@ struct CodexRateLimitState: Equatable, Sendable {
         let resetsAt: Date?
 
         var label: String {
-            guard let durationMinutes else { return "Quota" }
-            if durationMinutes == 7 * 24 * 60 { return "Week" }
-            if durationMinutes % 60 == 0 { return "\(durationMinutes / 60)-hour" }
-            return "\(durationMinutes)-minute"
+            CodexRateLimitState.windowLabel(durationMinutes: durationMinutes)
         }
     }
 
@@ -39,6 +36,15 @@ struct CodexRateLimitState: Equatable, Sendable {
     static let maximumAge: TimeInterval = 900
 
     var windows: [Window] { [primary, secondary].compactMap { $0 } }
+
+    static func windowLabel(durationMinutes: Int?) -> String {
+        guard let durationMinutes else { return "Quota" }
+        if durationMinutes == 7 * 24 * 60 { return "Weekly" }
+        if durationMinutes == 24 * 60 { return "Daily" }
+        if durationMinutes % (24 * 60) == 0 { return "\(durationMinutes / (24 * 60))-day" }
+        if durationMinutes % 60 == 0 { return "\(durationMinutes / 60)-hour" }
+        return "\(durationMinutes)-minute"
+    }
 
     enum Reading: Equatable, Sendable {
         case fresh(CodexRateLimitState)
@@ -121,6 +127,7 @@ enum CodexSupportError: Error, Equatable, Sendable {
     case launchFailed
     case timedOut
     case invalidResponse
+    case unexpectedEOF
     case responseTooLarge
     case requestFailed(code: Int?)
 
@@ -128,10 +135,11 @@ enum CodexSupportError: Error, Equatable, Sendable {
     /// paths or account metadata and must not reach logs, widgets, or reports.
     var safeDescription: String {
         switch self {
-        case .codexNotFound: "Codex is not installed or is not on PATH."
+        case .codexNotFound: "Codex CLI could not be found in a standard install location."
         case .launchFailed: "Codex quota reader could not be started."
         case .timedOut: "Codex did not return quota data in time."
-        case .invalidResponse, .responseTooLarge: "Codex returned an unsupported quota response."
+        case .unexpectedEOF: "Codex app-server stopped before returning quota data."
+        case .invalidResponse, .responseTooLarge: "This Codex version returned an unsupported quota response."
         case .requestFailed: "Codex quota is unavailable for the current account."
         }
     }
@@ -141,10 +149,28 @@ enum CodexSupportError: Error, Equatable, Sendable {
 /// upgrades and crashes self-healing, while the 60-second app refresh interval
 /// avoids creating a hot subprocess loop.
 struct CodexRateLimitRepository: Sendable {
-    var timeout: TimeInterval = 8
-    var executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    var arguments = ["codex", "app-server", "--stdio"]
+    var timeout: TimeInterval
+    var executableURL: URL
+    var arguments: [String]
     var environment: [String: String]?
+
+    init(
+        timeout: TimeInterval = 8,
+        executableURL: URL? = nil,
+        arguments: [String]? = nil,
+        environment: [String: String]? = nil
+    ) {
+        self.timeout = timeout
+        self.environment = environment
+        if let executableURL {
+            self.executableURL = executableURL
+            self.arguments = arguments ?? []
+        } else {
+            self.executableURL = CodexExecutableLocator.locate(environment: environment)
+                ?? URL(fileURLWithPath: "/__whip_missing_codex__")
+            self.arguments = arguments ?? ["app-server", "--stdio"]
+        }
+    }
 
     func fetch(now: Date = .now) throws -> CodexRateLimitState {
         let process = Process()
@@ -199,7 +225,7 @@ struct CodexRateLimitRepository: Sendable {
                     // stdout has reached EOF but Process still reports itself
                     // as running. That race cannot be caught by Swift and used
                     // to crash Whip when Codex support was first enabled.
-                    throw CodexSupportError.invalidResponse
+                    throw CodexSupportError.unexpectedEOF
                 }
                 buffer.append(chunk)
                 guard buffer.count <= 1_048_576 else { throw CodexSupportError.responseTooLarge }
@@ -215,6 +241,31 @@ struct CodexRateLimitRepository: Sendable {
         try write(#"{"id":2,"method":"account/rateLimits/read"}"#)
         let quota = try response(id: 2)
         return try CodexRateLimitState.decodeAppServerResponse(quota, capturedAt: now)
+    }
+}
+
+enum CodexExecutableLocator {
+    static func locate(
+        environment: [String: String]? = nil,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+    ) -> URL? {
+        let values = environment ?? ProcessInfo.processInfo.environment
+        var candidates = (values["PATH"] ?? "")
+            .split(separator: ":")
+            .map { URL(fileURLWithPath: String($0)).appendingPathComponent("codex") }
+        // LaunchServices applications commonly receive a minimal PATH. Check
+        // the standard installers directly without invoking a login shell,
+        // whose startup scripts could print data into the JSONL transport.
+        candidates += [
+            home.appendingPathComponent(".local/bin/codex"),
+            URL(fileURLWithPath: "/opt/homebrew/bin/codex"),
+            URL(fileURLWithPath: "/usr/local/bin/codex"),
+        ]
+        var seen = Set<String>()
+        return candidates.first { candidate in
+            seen.insert(candidate.path).inserted && isExecutable(candidate.path)
+        }
     }
 }
 
@@ -258,14 +309,16 @@ enum CodexDecisionEngine {
             let tense = held ? "was at" : "at"
             return CodexDecision(
                 state: .resting,
-                reason: "Codex \(window.label) quota \(tense) \(Int(window.usedPercentage))% — resting",
+                reason: "Codex \(window.label.lowercased()) quota \(tense) \(Int(window.usedPercentage))% — resting",
                 resetAt: reset
             )
         }
         if held {
             return CodexDecision(state: .active, reason: "No current Codex quota data — assuming quota is available", resetAt: nil)
         }
-        let primary = state.primary.map { "Codex \($0.label) quota at \(Int($0.usedPercentage))% — working" }
+        let primary = state.primary.map {
+            "Codex \($0.label.lowercased()) quota at \(Int($0.usedPercentage))% — working"
+        }
         return CodexDecision(state: .active, reason: primary ?? "No Codex quota window — working", resetAt: nil)
     }
 }
@@ -283,6 +336,13 @@ struct CodexUsageSnapshot: Codable, Equatable, Sendable {
     var secondaryDurationMinutes: Int?
     var secondaryResetAt: Date?
     var updatedAt = Date.now
+
+    var primaryLabel: String {
+        CodexRateLimitState.windowLabel(durationMinutes: primaryDurationMinutes)
+    }
+    var secondaryLabel: String {
+        CodexRateLimitState.windowLabel(durationMinutes: secondaryDurationMinutes)
+    }
 
     var primaryFraction: Double? {
         primaryUsagePercentage.map { min(max($0 / 100, 0), 1) }

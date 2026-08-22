@@ -12,8 +12,8 @@ checkbox.
 | Claude projects | `~/.claude/projects` | Where the `*.jsonl` transcripts live, used for the local cost estimate. Not used for quota. |
 | Autonomous Loop (menu bar) | on | Off forces the resting state whatever the quota says. |
 | Codex preview | off | Reads Codex quota through app-server and writes the minimal Codex execution-gate state. |
-| Codex primary threshold | 85% | Rests only Codex when its primary window reaches this value. |
-| Codex secondary threshold | 95% | Rests only Codex when its secondary window reaches this value. |
+| First Codex window threshold | 85% | Rests only Codex when its first reported window reaches this value. The UI names it from its real duration, such as Weekly. |
+| Additional Codex window threshold | 95% | Appears only when Codex reports another window and uses that window's real duration as its label. |
 
 ## Codex preview privacy boundary
 
@@ -22,6 +22,14 @@ Codex support is disabled by default. When enabled, Whip launches
 `usedPercent`, `windowDurationMins`, `resetsAt`, and the local capture time.
 Raw JSON, stderr, account metadata, session ids, transcript paths, and absolute
 home paths are neither persisted nor logged.
+
+The GUI resolves Codex without running a login shell: first from its inherited
+`PATH`, then from the standard user-local, Homebrew, and `/usr/local` install
+locations. Raw paths never appear in the UI or error reports.
+
+The popover and Settings keep Claude and Codex on separate provider tabs. The
+widget gallery likewise offers **Whip — Claude** and **Whip — Codex** as separate
+widgets; add both if both providers should remain visible at a glance.
 
 The opt-in installer flag `--codex` installs an execution helper and a Codex
 PreToolUse adapter. The adapter contains no scan rules; it delegates to the

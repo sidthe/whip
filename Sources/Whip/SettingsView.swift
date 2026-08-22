@@ -43,6 +43,7 @@ private struct WindowBringsItselfForward: NSViewRepresentable {
 struct SettingsView: View {
     @EnvironmentObject private var store: UsageStore
     @StateObject private var launchAtLogin = LaunchAtLogin()
+    @AppStorage("selectedProvider") private var selectedProviderRaw = AgentProvider.claude.rawValue
     /// In-flight slider positions, keyed by row title, held only while a drag
     /// is in progress. Without this the slider reads back from settings that
     /// have not been written yet and springs back under the pointer.
@@ -50,10 +51,22 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            loopSection
-            quotaSection
-            codexSection
-            estimateSection
+            Section {
+                Picker("Provider", selection: $selectedProviderRaw) {
+                    Text("Claude").tag(AgentProvider.claude.rawValue)
+                    Text("Codex").tag(AgentProvider.codex.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            if selectedProvider == .codex {
+                codexSection
+            } else {
+                loopSection
+                quotaSection
+                estimateSection
+            }
             aboutSection
         }
         .formStyle(.grouped)
@@ -64,6 +77,10 @@ struct SettingsView: View {
         .frame(width: 520)
         .background(WindowBringsItselfForward())
         .onAppear { launchAtLogin.refresh() }
+    }
+
+    private var selectedProvider: AgentProvider {
+        AgentProvider(rawValue: selectedProviderRaw) ?? .claude
     }
 
     // MARK: - Loop
@@ -240,25 +257,29 @@ struct SettingsView: View {
                     Label(store.codexSnapshot.loopState.displayName, systemImage: "terminal")
                     Spacer()
                     if let used = store.codexSnapshot.primaryUsagePercentage {
-                        Text("\(Int(used.rounded()))% used").monospacedDigit()
+                        Text("\(store.codexSnapshot.primaryLabel) \(Int(used.rounded()))% used")
+                            .monospacedDigit()
                     }
                 }
                 Text(store.codexSnapshot.loopStateReason)
                     .font(.caption).foregroundStyle(.secondary)
 
                 thresholdSlider(
-                    "Primary threshold",
+                    "\(store.codexSnapshot.primaryLabel) threshold",
                     value: store.settings.codexPauseThresholds.fiveHour,
                     enabled: true,
-                    help: "How much of Codex's primary quota window autonomous work may use."
+                    help: "How much of Codex's \(store.codexSnapshot.primaryLabel.lowercased()) quota window autonomous work may use."
                 ) { store.setCodexPauseThreshold(primary: $0) }
 
-                thresholdSlider(
-                    "Secondary threshold",
-                    value: store.settings.codexPauseThresholds.weekly,
-                    enabled: true,
-                    help: "How much of Codex's secondary quota window autonomous work may use."
-                ) { store.setCodexPauseThreshold(secondary: $0) }
+                if store.codexSnapshot.secondaryDurationMinutes != nil
+                    || store.codexSnapshot.secondaryUsagePercentage != nil {
+                    thresholdSlider(
+                        "\(store.codexSnapshot.secondaryLabel) threshold",
+                        value: store.settings.codexPauseThresholds.weekly,
+                        enabled: true,
+                        help: "How much of Codex's \(store.codexSnapshot.secondaryLabel.lowercased()) quota window autonomous work may use."
+                    ) { store.setCodexPauseThreshold(secondary: $0) }
+                }
 
                 if let error = store.codexError {
                     Label(error, systemImage: "exclamationmark.triangle")

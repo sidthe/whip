@@ -177,6 +177,12 @@ account identifiers, email, auth tokens, session ids, transcript paths, or the
 repository path. The execution gate state contains only work/rest state and
 times.
 
+When enabled, the menu popover and Settings use separate **Claude** and
+**Codex** tabs. Codex windows use the duration reported by app-server—so a
+seven-day allocation is labelled **Weekly**, not “primary.” The widget gallery offers separate
+**Whip — Claude** and **Whip — Codex** widgets instead of mixing both providers
+into one view.
+
 The publishing hook delegates to the canonical credentials scanner and
 abbreviates home paths in feedback. This is defence in depth, not a claim that
 arbitrary prose or pixels can be proven free of PII. Strict repositories should

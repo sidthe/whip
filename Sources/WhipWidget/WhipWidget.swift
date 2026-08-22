@@ -15,70 +15,59 @@ struct UsageProvider: TimelineProvider {
         completion(Timeline(entries: [entry()], policy: .after(.now.addingTimeInterval(15 * 60))))
     }
 
-    /// Nil when there is nothing to show — no App Group configured, or the app
-    /// has never run. Rendering an invented zero would be worse than saying so.
     private func entry() -> UsageEntry {
         UsageEntry(date: .now, snapshot: SnapshotStore.read())
     }
 }
 
-struct WhipWidget: Widget {
+/// Keeps the original kind so existing Whip widgets migrate to the
+/// Claude-specific view rather than disappearing after the update.
+struct WhipClaudeWidget: Widget {
     let kind = "WhipWidget"
+
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: UsageProvider()) { entry in
-            // containerBackground is macOS 14+, but the deployment target is
-            // 13.0 — without the guard the widget simply fails to build.
             if #available(macOS 14.0, *) {
-                WhipWidgetView(entry: entry)
+                WhipWidgetView(entry: entry, provider: .claude)
                     .containerBackground(.fill.tertiary, for: .widget)
             } else {
-                WhipWidgetView(entry: entry)
+                WhipWidgetView(entry: entry, provider: .claude)
             }
         }
-        .configurationDisplayName("Whip")
-        .description("Loop state and quota at a glance.")
+        .configurationDisplayName("Whip — Claude")
+        .description("Claude loop state and quota at a glance.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct WhipCodexWidget: Widget {
+    let kind = "WhipCodexWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: UsageProvider()) { entry in
+            if #available(macOS 14.0, *) {
+                WhipWidgetView(entry: entry, provider: .codex)
+                    .containerBackground(.fill.tertiary, for: .widget)
+            } else {
+                WhipWidgetView(entry: entry, provider: .codex)
+            }
+        }
+        .configurationDisplayName("Whip — Codex")
+        .description("Codex loop state and quota at a glance.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
 struct WhipWidgetView: View {
     let entry: UsageEntry
+    let provider: AgentProvider
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let snapshot = entry.snapshot {
-                Label(
-                    effectiveState(snapshot).displayName,
-                    systemImage: effectiveState(snapshot).iconName
-                )
-                .foregroundStyle(effectiveState(snapshot) == .resting ? .orange : .green)
-                .font(.headline)
-
-                Text(quota(snapshot))
-                    .font(.title3).monospacedDigit()
-
-                // The week, with its horizon attached. Omitted entirely rather
-                // than dashed when there is no weekly window — an API-billed
-                // account has no week to show, and an empty row states a fact
-                // that does not exist.
-                if let weekly = weeklyLine(snapshot) {
-                    Text(weekly).font(.caption).foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-
-                if let codex = snapshot.codex, codex.enabled {
-                    Text(codexLine(codex))
-                        .font(.caption).foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-
-                // The one surface glanced at without opening anything must not
-                // present a frozen number as current.
-                if let caption = staleness(snapshot) {
-                    Text(caption).font(.caption2).foregroundStyle(.secondary)
-                } else {
-                    Text("\(Int(snapshot.burnRateTokensPerHour).formatted()) tokens/hour")
-                        .font(.caption).foregroundStyle(.secondary)
+                switch provider {
+                case .claude: claude(snapshot)
+                case .codex: codex(snapshot)
                 }
             } else {
                 Label("Open Whip", systemImage: "questionmark.circle")
@@ -91,49 +80,108 @@ struct WhipWidgetView: View {
         .padding()
     }
 
-    private func effectiveState(_ snapshot: UsageSnapshot) -> LoopState {
-        if snapshot.codex?.loopState == .resting { return .resting }
-        return snapshot.loopState
+    @ViewBuilder
+    private func claude(_ snapshot: UsageSnapshot) -> some View {
+        Label(snapshot.loopState.displayName, systemImage: snapshot.loopState.iconName)
+            .foregroundStyle(snapshot.loopState == .resting ? .orange : .green)
+            .font(.headline)
+
+        Text(claudeQuota(snapshot)).font(.title3).monospacedDigit()
+
+        if let weekly = claudeWeeklyLine(snapshot) {
+            Text(weekly).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
+
+        if let caption = claudeStaleness(snapshot) {
+            Text(caption).font(.caption2).foregroundStyle(.secondary)
+        } else {
+            Text("\(Int(snapshot.burnRateTokensPerHour).formatted()) tokens/hour")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
-    private func codexLine(_ codex: CodexUsageSnapshot) -> String {
-        let usage = codex.primaryUsagePercentage.map { "\(Int($0.rounded()))%" } ?? "unknown"
-        return "Codex \(usage) · \(codex.loopState.displayName.lowercased())"
+    @ViewBuilder
+    private func codex(_ snapshot: UsageSnapshot) -> some View {
+        if let codex = snapshot.codex, codex.enabled {
+            Label(codex.loopState.displayName, systemImage: codex.loopState.iconName)
+                .foregroundStyle(codex.loopState == .resting ? .orange : .green)
+                .font(.headline)
+
+            Text(codex.primaryUsagePercentage
+                .map { "\(Int($0.rounded()))% used" } ?? "quota unknown")
+                .font(.title3).monospacedDigit()
+
+            Text(codexWindowLine(
+                label: codex.primaryLabel,
+                percentage: nil,
+                reset: codex.primaryResetAt
+            ))
+            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+
+            if codex.secondaryUsagePercentage != nil || codex.secondaryResetAt != nil {
+                Text(codexWindowLine(
+                    label: codex.secondaryLabel,
+                    percentage: codex.secondaryUsagePercentage,
+                    reset: codex.secondaryResetAt
+                ))
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+
+            if Date.now.timeIntervalSince(codex.updatedAt) > CodexRateLimitState.maximumAge {
+                Text("Codex reading is not current")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        } else {
+            Label("Codex is off", systemImage: "terminal")
+                .font(.headline)
+            Text("Enable Codex support in Whip Settings.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
     }
 
-    private func quota(_ snapshot: UsageSnapshot) -> String {
-        if let fraction = snapshot.quotaFraction { return "\(Int((fraction * 100).rounded()))% used" }
+    private func claudeQuota(_ snapshot: UsageSnapshot) -> String {
+        if let fraction = snapshot.quotaFraction {
+            return "\(Int((fraction * 100).rounded()))% used"
+        }
         return switch snapshot.quotaAge {
         case .noQuota: UsageSnapshot.noPlanQuotaHeadline
-        // Short by necessity: a small widget has one line for this. The popover
-        // carries the sentence explaining what is being waited for.
         case .rolledOver: "New window"
         case .live, .stale, .missing: "quota unknown"
         }
     }
 
-    /// "Week 58% · Thu 13:11". Both halves or neither: a percentage without its
-    /// reset is the ambiguity this line exists to remove, and a reset without a
-    /// percentage is a date with nothing to measure it against.
-    private func weeklyLine(_ snapshot: UsageSnapshot) -> String? {
+    private func claudeWeeklyLine(_ snapshot: UsageSnapshot) -> String? {
         guard let fraction = snapshot.weeklyFraction,
               let reset = snapshot.weeklyResetText() else { return nil }
         return "Week \(Int((fraction * 100).rounded()))% · \(reset)"
     }
 
-    private func staleness(_ snapshot: UsageSnapshot) -> String? {
+    private func claudeStaleness(_ snapshot: UsageSnapshot) -> String? {
         let age = Date.now.timeIntervalSince(snapshot.updatedAt)
-        // A no-quota session has nothing that could go stale, and a rolled-over
-        // one is current — it is its subject that expired. Both drop through to
-        // the burn rate rather than claiming a reading is out of date.
         guard age > 900 else {
             return snapshot.stalenessWarning() == nil ? nil : "quota reading is not current"
         }
         return "last updated \(UsageSnapshot.QuotaAge.elapsed(since: snapshot.updatedAt, now: .now)) ago"
     }
+
+    private func codexWindowLine(label: String, percentage: Double?, reset: Date?) -> String {
+        var parts = [label]
+        if let percentage { parts.append("\(Int(percentage.rounded()))%") }
+        if let reset { parts.append(shortReset(reset)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func shortReset(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        guard !Calendar.current.isDate(date, inSameDayAs: .now) else { return time }
+        return "\(date.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+    }
 }
 
 @main
 struct WhipWidgetBundle: WidgetBundle {
-    var body: some Widget { WhipWidget() }
+    var body: some Widget {
+        WhipClaudeWidget()
+        WhipCodexWidget()
+    }
 }

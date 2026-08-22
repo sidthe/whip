@@ -48,6 +48,11 @@ The opt-in Codex path is parallel:
   whip-codex-tick                ← external scheduler invokes; resting exits early
 ```
 
+Provider state remains separate at the presentation boundary too. The popover
+and Settings select one provider tab at a time, and WidgetKit exposes separate
+Claude and Codex widget kinds. No surface invents a combined percentage or
+quota state.
+
 The transcript scanner sits beside this, not in it: it produces a *cost
 estimate* and never influences the decision.
 

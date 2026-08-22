@@ -52,14 +52,19 @@ publishing command rather than allowing it.
   freshness, reason, and reset state.
 - Existing Claude settings decode unchanged.
 - Codex support defaults off after upgrade.
-- The menu bar and widget render a conservative summary; the popover and
-  Settings identify the provider for every figure and decision.
+- The menu bar follows the selected provider. The popover and Settings use
+  provider tabs, and WidgetKit exposes independently addable Claude and Codex
+  widgets. No surface combines their percentages or invents an aggregate state.
 
 ### Codex quota reader
 
 - Launch `codex app-server --stdio`, initialize its JSONL protocol, and request
   `account/rateLimits/read` in a short-lived, bounded subprocess.
+- Resolve the CLI from the inherited `PATH` and standard installation locations
+  without invoking a login shell or exposing its absolute path in an error.
 - Prefer `rateLimitsByLimitId.codex`; fall back to the legacy `rateLimits` view.
+- Name windows from `windowDurationMins` (for example, Weekly) rather than
+  treating protocol position as a product timescale.
 - Project only `usedPercent`, `windowDurationMins`, `resetsAt`, and a
   local capture timestamp into Whip values.
 - Do not persist or log raw protocol messages, account identifiers, email,
@@ -112,8 +117,8 @@ publishing command rather than allowing it.
 
 - All existing Claude tests pass without changed expectations except where the
   UI deliberately labels the provider.
-- Codex primary and secondary windows decode, display, age, rest, hold, and
-  reset independently in fixture tests.
+- Codex windows decode, receive duration-derived labels, display, age, rest,
+  hold, and reset independently in fixture tests.
 - API-key/unsupported and missing-Codex states never masquerade as current
   subscription quota.
 - A resting gate never launches Codex; an active gate launches exactly one turn.
