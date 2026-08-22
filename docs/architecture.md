@@ -3,6 +3,9 @@
 Whip answers one question, continuously: **should the coding agent be working
 right now, or resting?** Everything below serves that.
 
+With Codex support enabled, that question is answered independently for Claude
+and Codex. One provider reaching its threshold never rests the other.
+
 ## The flow
 
 ```
@@ -26,6 +29,29 @@ right now, or resting?** Everything below serves that.
       ▼
   ~/.claude/loop.md                   ← what every /loop tick reads
 ```
+
+The opt-in Codex path is parallel:
+
+```
+  codex app-server --stdio
+      │  account/rateLimits/read (JSONL)
+      ▼
+  CodexRateLimitRepository       ← raw response discarded after projection
+      │  percentage, duration, reset, capturedAt only
+      ▼
+  CodexDecisionEngine
+      │
+      ▼
+  codex-gate.json                ← no account, session, transcript or repo identity
+      │
+      ▼
+  whip-codex-tick                ← external scheduler invokes; resting exits early
+```
+
+Provider state remains separate at the presentation boundary too. The popover
+and Settings select one provider tab at a time, and WidgetKit exposes separate
+Claude and Codex widget kinds. No surface invents a combined percentage or
+quota state.
 
 The transcript scanner sits beside this, not in it: it produces a *cost
 estimate* and never influences the decision.
@@ -116,7 +142,10 @@ as prose.
 started `/loop` in. Claude Code resolves `<cwd>/.claude/loop.md` before the
 global file, which doubles as the per-repository escape hatch.
 
-**No network.** Not for telemetry, not for updates, not for crash reports.
+**No Whip network client.** The Claude path is fully local. The opt-in Codex
+integration launches the authenticated Codex app-server to request its own quota;
+Whip does not read credentials or open a socket itself. There are still no
+update, analytics, or crash-report requests.
 
 **No App Group by default.** The widget needs one to read the app's data, but
 reaching into `~/Library/Group Containers` trips a macOS TCC prompt on every

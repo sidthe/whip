@@ -43,6 +43,7 @@ private struct WindowBringsItselfForward: NSViewRepresentable {
 struct SettingsView: View {
     @EnvironmentObject private var store: UsageStore
     @StateObject private var launchAtLogin = LaunchAtLogin()
+    @AppStorage("selectedProvider") private var selectedProviderRaw = AgentProvider.claude.rawValue
     /// In-flight slider positions, keyed by row title, held only while a drag
     /// is in progress. Without this the slider reads back from settings that
     /// have not been written yet and springs back under the pointer.
@@ -50,33 +51,102 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            loopSection
-            quotaSection
-            estimateSection
+            generalSection
+
+            providerPickerSection
+
+            providerStatusSection
+
+            if selectedProvider == .codex {
+                codexSection
+            } else {
+                loopSection
+                if store.settings.claudeEnabled {
+                    quotaSection
+                    estimateSection
+                }
+            }
             aboutSection
         }
         .formStyle(.grouped)
-        // Width only. Pinning the height to 600 left the content — which
-        // measures 632 — scrolling by the 32pt it was short, with the last
-        // footer line clipped. Unpinned, the Settings scene sizes the window to
-        // whatever the current state actually needs.
+        // Keep the shorter Codex tab from collapsing Settings into a cramped
+        // utility panel. Taller Claude content remains scrollable.
         .frame(width: 520)
+        .frame(minHeight: 680)
         .background(WindowBringsItselfForward())
         .onAppear { launchAtLogin.refresh() }
     }
 
-    // MARK: - Loop
+    private var selectedProvider: AgentProvider {
+        AgentProvider(rawValue: selectedProviderRaw) ?? .claude
+    }
 
-    private var loopSection: some View {
+    private var providerPickerSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Choose provider").font(.headline)
+                        Text("Status and controls below follow this selection.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "rectangle.2.swap")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Brand.primary)
+                }
+
+                Picker("Provider", selection: $selectedProviderRaw) {
+                    Text("Claude").tag(AgentProvider.claude.rawValue)
+                    Text("Codex").tag(AgentProvider.codex.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .labelsHidden()
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Brand.primary.opacity(0.13))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Brand.primary.opacity(0.7), lineWidth: 2)
+            }
+        } header: {
+            Text("Provider")
+        }
+    }
+
+    private var generalSection: some View {
+        Section {
+            Toggle("Start Whip at login", isOn: Binding(
+                get: { launchAtLogin.isEnabled },
+                set: { launchAtLogin.set($0) }
+            ))
+            .disabled(!BuildInfo.isInstalled)
+            .help("Whip must be running to update either provider's autonomous-loop state when quota resets.")
+
+            if let failure = launchAtLogin.failure {
+                Label(failure, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            Text("General")
+        }
+    }
+
+    private var providerStatusSection: some View {
         Section {
             HStack(spacing: 10) {
-                WhipMark(state: store.snapshot.loopState)
+                WhipMark(state: providerState)
                     .frame(width: 22, height: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(store.snapshot.loopState.displayName)
-                        .font(.body.weight(.medium))
-                    if !store.snapshot.loopStateReason.isEmpty {
-                        Text(store.snapshot.loopStateReason)
+                    Text(providerStateName).font(.body.weight(.medium))
+                    if !providerStatusDetail.isEmpty {
+                        Text(providerStatusDetail)
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -84,47 +154,88 @@ struct SettingsView: View {
             }
             .padding(.vertical, 2)
 
-            Toggle("Start Whip at login", isOn: Binding(
-                get: { launchAtLogin.isEnabled },
-                set: { launchAtLogin.set($0) }
-            ))
-            // A build outside Applications must not become a login item: the
-            // path it would register is one the next build deletes, leaving an
-            // entry with no icon that Whip cannot remove. See the About
-            // section, which says where this copy is running from.
-            .disabled(!BuildInfo.isInstalled)
-            .help("""
-                While Whip is not running nothing maintains the loop file, so a                 loop left resting has nothing to switch it back when the quota                 returns.
-                """)
-            if let failure = launchAtLogin.failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
+            if selectedProvider == .codex, let error = store.codexError {
+                Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(Brand.paused)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        } header: {
+            Text("Status")
+        }
+    }
 
-            Toggle("Manage the loop file", isOn: Binding(
-                get: { store.settings.managesLoopFile },
-                set: { store.setManagesLoopFile($0) }
+    private var providerState: LoopState {
+        if selectedProvider == .codex {
+            return store.settings.codexEnabled ? store.codexSnapshot.loopState : .unmanaged
+        }
+        return store.settings.claudeEnabled ? store.snapshot.loopState : .unmanaged
+    }
+
+    private var providerStateName: String {
+        if selectedProvider == .codex && store.codexIsLoading { return "Loading" }
+        return switch selectedProvider {
+        case .claude where !store.settings.claudeEnabled: "Off"
+        case .codex where !store.settings.codexEnabled: "Off"
+        default: providerState.displayName
+        }
+    }
+
+    private var providerStatusDetail: String {
+        if selectedProvider == .codex {
+            guard store.settings.codexEnabled else { return "Enable Codex support below to read quota." }
+            if store.codexIsLoading { return "Reading quota from the local Codex app-server…" }
+            if store.codexSnapshot.loopState == .resting,
+               let resume = store.codexSnapshot.resumeAt {
+                return "Resumes \(settingsResetText(resume))"
+            }
+            return store.codexSnapshot.loopStateReason
+        }
+        guard store.settings.claudeEnabled else { return "Enable Claude support below to read quota." }
+        if store.snapshot.loopState == .resting, let resume = store.snapshot.resetAt {
+            return "Resumes \(settingsResetText(resume))"
+        }
+        return store.snapshot.loopStateReason
+    }
+
+    private func settingsResetText(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+
+    // MARK: - Loop
+
+    private var loopSection: some View {
+        Section {
+            Toggle("Enable Claude support", isOn: Binding(
+                get: { store.settings.claudeEnabled },
+                set: { store.setClaudeEnabled($0) }
             ))
-            .help("""
-                Whip keeps ~/.claude/loop.md in one of two states: work the \
-                backlog while there is quota, rest when there is none. Turn this \
-                off to leave the file completely alone.
-                """)
 
-            thresholdSlider(
+            if store.settings.claudeEnabled {
+                Toggle("Manage the loop file", isOn: Binding(
+                    get: { store.settings.managesLoopFile },
+                    set: { store.setManagesLoopFile($0) }
+                ))
+                .help("""
+                    Whip keeps ~/.claude/loop.md in one of two states: work the \
+                    backlog while there is quota, rest when there is none. Turn this \
+                    off to leave the file completely alone.
+                    """)
+
+                thresholdSlider(
                 "5-hour threshold",
                 value: store.settings.pauseThresholds.fiveHour,
+                enabled: store.settings.claudeEnabled && store.settings.managesLoopFile,
                 help: "How much of the 5-hour window the loop may spend before Whip rests it."
             ) { store.setPauseThreshold(fiveHour: $0) }
 
-            thresholdSlider(
+                thresholdSlider(
                 "Weekly threshold",
                 value: store.settings.pauseThresholds.weekly,
+                enabled: store.settings.claudeEnabled && store.settings.managesLoopFile,
                 help: "Independent of the 5-hour threshold — a lower weekly one keeps the rest of the week for you."
             ) { store.setPauseThreshold(weekly: $0) }
 
-            LabeledContent("File") {
+                LabeledContent("File") {
                 HStack(spacing: 6) {
                     // Abbreviated, like the transcripts row beneath it. The
                     // absolute form put the account's short username on screen
@@ -143,9 +254,9 @@ struct SettingsView: View {
                 }
             }
 
-            HStack {
+                HStack {
                 Button("Write now") { store.writeLoopFileNow() }
-                    .disabled(!store.settings.managesLoopFile)
+                    .disabled(!store.settings.claudeEnabled || !store.settings.managesLoopFile)
                 if let message = store.loopFileMessage {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
@@ -153,10 +264,11 @@ struct SettingsView: View {
                 Spacer()
             }
 
-            if let loopFileError = store.loopFileError {
-                Label(loopFileError, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Brand.paused)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let loopFileError = store.loopFileError {
+                    Label(loopFileError, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(Brand.paused)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         } header: {
             Text("Loop")
@@ -164,9 +276,11 @@ struct SettingsView: View {
             // Quoting thresholds at someone who has no windows to cross states
             // a rule that cannot fire, which reads as a promise Whip is failing
             // to keep.
-            Text(store.snapshot.hasNoPlanQuota
-                 ? "There is no quota window to rest for on this account, so the loop keeps working. The menu-bar switch forces resting regardless."
-                 : "Rests at \(Int(store.settings.pauseThresholds.fiveHour))% of the 5-hour quota or \(Int(store.settings.pauseThresholds.weekly))% of the weekly one, until that window resets. Whichever comes first; the two are independent. The menu-bar switch forces resting regardless.")
+            Text(!store.settings.claudeEnabled
+                 ? "Claude quota reading and transcript estimation are off. A Whip-managed loop is kept resting until Claude support is enabled again."
+                 : store.snapshot.hasNoPlanQuota
+                    ? "There is no quota window to rest for on this account, so the loop keeps working. The menu-bar switch forces resting regardless."
+                    : "Rests at \(Int(store.settings.pauseThresholds.fiveHour))% of the 5-hour quota or \(Int(store.settings.pauseThresholds.weekly))% of the weekly one, until that window resets. Whichever comes first; the two are independent. The menu-bar switch forces resting regardless.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -184,10 +298,11 @@ struct SettingsView: View {
     private func thresholdSlider(
         _ title: String,
         value: Double,
+        enabled: Bool? = nil,
         help: String,
         onCommit: @escaping (Double) -> Void
     ) -> some View {
-        let enabled = store.settings.managesLoopFile
+        let enabled = enabled ?? store.settings.managesLoopFile
         LabeledContent(title) {
             HStack(spacing: 8) {
                 Slider(
@@ -222,6 +337,42 @@ struct SettingsView: View {
         // contrast beside a greyed-out "Write now" reads as a bug in the app.
         .opacity(enabled ? 1 : 0.4)
         .help(help)
+    }
+
+    // MARK: - Codex preview
+
+    private var codexSection: some View {
+        Section {
+            Toggle("Enable Codex support", isOn: Binding(
+                get: { store.settings.codexEnabled },
+                set: { store.setCodexEnabled($0) }
+            ))
+
+            if store.settings.codexEnabled {
+                thresholdSlider(
+                    "\(store.codexSnapshot.primaryLabel) threshold",
+                    value: store.settings.codexPauseThresholds.fiveHour,
+                    enabled: true,
+                    help: "How much of Codex's \(store.codexSnapshot.primaryLabel.lowercased()) quota window autonomous work may use."
+                ) { store.setCodexPauseThreshold(primary: $0) }
+
+                if store.codexSnapshot.secondaryDurationMinutes != nil
+                    || store.codexSnapshot.secondaryUsagePercentage != nil {
+                    thresholdSlider(
+                        "\(store.codexSnapshot.secondaryLabel) threshold",
+                        value: store.settings.codexPauseThresholds.weekly,
+                        enabled: true,
+                        help: "How much of Codex's \(store.codexSnapshot.secondaryLabel.lowercased()) quota window autonomous work may use."
+                    ) { store.setCodexPauseThreshold(secondary: $0) }
+                }
+
+            }
+        } header: {
+            Text("Loop")
+        } footer: {
+            Text("Whip gates automation you schedule; it does not schedule Codex. Run ~/.codex/whip/whip-codex-tick from the intended repository on each scheduled tick. Install it and the mandatory credentials-scanner hook with `./scripts/install.sh --codex`. Whip reads quota-only fields and never stores account, session, transcript, or repository identity in its gate state.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: - Quota

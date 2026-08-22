@@ -982,6 +982,162 @@ withTemporaryDirectory("engine reports a stale reading without acting on it") { 
     check(result.snapshot.quotaAge.caption(now: now)?.contains("7h") == true, "the age is reported")
 }
 
+// MARK: - Codex preview
+
+section("Codex quota projection")
+
+let syntheticPrivateEmail = "private.person" + "@" + "invalid.test"
+let codexPayload = Data(#"""
+{
+  "id": 2,
+  "result": {
+    "accountEmail": "__SYNTHETIC_PRIVATE_EMAIL__",
+    "rateLimits": {
+      "primary": {"usedPercent": 99, "windowDurationMins": 15, "resetsAt": 1800000100}
+    },
+    "rateLimitsByLimitId": {
+      "codex": {
+        "primary": {"usedPercent": 42, "windowDurationMins": 300, "resetsAt": 1800003600},
+        "secondary": {"usedPercent": 73, "windowDurationMins": 10080, "resetsAt": 1800604800}
+      }
+    }
+  }
+}
+"""#.replacingOccurrences(of: "__SYNTHETIC_PRIVATE_EMAIL__", with: syntheticPrivateEmail).utf8)
+
+if let codex = try? CodexRateLimitState.decodeAppServerResponse(codexPayload, capturedAt: now) {
+    equal(codex.primary?.usedPercentage, 42, "the codex bucket wins over the legacy view")
+    equal(codex.primary?.durationMinutes, 300, "the primary duration is projected")
+    equal(codex.primary?.resetsAt, Date(timeIntervalSince1970: 1_800_003_600),
+          "the primary reset is projected")
+    equal(codex.secondary?.usedPercentage, 73, "the secondary window is projected")
+    equal(codex.primary?.label, "5-hour", "a five-hour window gets a useful label")
+    equal(codex.secondary?.label, "Weekly", "a seven-day window gets a useful label")
+    equal(CodexRateLimitState.reading(from: codex, now: now), .fresh(codex),
+          "a recent capture is fresh")
+    equal(CodexRateLimitState.reading(from: codex, now: now.addingTimeInterval(901)), .stale(codex),
+          "an old capture is stale")
+    equal(CodexRateLimitState.reading(from: codex, unavailable: true, now: now), .unavailable,
+          "an unavailable account supersedes cached quota")
+
+    equal(CodexDecisionEngine.decide(forcedRest: false, reading: .fresh(codex), now: now).state,
+          .active, "codex works below both thresholds")
+    let primarySpent = CodexRateLimitState(
+        primary: .init(usedPercentage: 85, durationMinutes: 300, resetsAt: ahead),
+        secondary: codex.secondary, capturedAt: now)
+    let primaryDecision = CodexDecisionEngine.decide(
+        forcedRest: false, reading: .fresh(primarySpent), now: now)
+    equal(primaryDecision.state, .resting, "codex rests at the primary threshold")
+    equal(primaryDecision.resetAt, ahead, "the primary window supplies the resume time")
+
+    let secondarySpent = CodexRateLimitState(
+        primary: .init(usedPercentage: 2, durationMinutes: 300, resetsAt: ahead),
+        secondary: .init(usedPercentage: 95, durationMinutes: 10080, resetsAt: ahead),
+        capturedAt: now)
+    equal(CodexDecisionEngine.decide(
+        forcedRest: false, reading: .fresh(secondarySpent), now: now).state,
+          .resting, "codex secondary quota can rest independently")
+    let secondaryOnly = CodexRateLimitState(
+        primary: nil,
+        secondary: .init(usedPercentage: 75, durationMinutes: 10080, resetsAt: ahead),
+        capturedAt: now)
+    equal(CodexDecisionEngine.decide(
+        forcedRest: false, reading: .fresh(secondaryOnly), now: now).state,
+          .active, "a secondary-only window keeps its secondary threshold")
+    equal(CodexDecisionEngine.decide(forcedRest: true, reading: .fresh(codex), now: now).state,
+          .resting, "the codex manual override wins")
+    equal(CodexDecisionEngine.decide(forcedRest: false, reading: .stale(codex), now: now).state,
+          .active, "a stale lower reading cannot rest codex")
+    equal(CodexDecisionEngine.decide(
+        forcedRest: false, reading: .stale(primarySpent), now: now).state,
+          .resting, "a stale threshold-crossing reading holds the rest")
+} else {
+    for name in ["decode primary", "decode duration", "decode reset", "decode secondary",
+                 "primary label", "secondary label", "fresh reading", "stale reading",
+                 "unavailable supersedes cache",
+                 "active decision", "primary rest", "primary resume", "secondary rest",
+                 "secondary-only threshold", "forced rest", "stale active", "stale hold"] {
+        fail("Codex fixture: \(name)")
+    }
+}
+
+let serverError = Data(
+    #"{"id":2,"error":{"code":401,"message":"__EMAIL__ /Users/private/auth.json"}}"#
+        .replacingOccurrences(of: "__EMAIL__", with: syntheticPrivateEmail).utf8)
+do {
+    _ = try CodexRateLimitState.decodeAppServerResponse(serverError, capturedAt: now)
+    fail("a Codex server error is rejected")
+} catch let error as CodexSupportError {
+    check(!error.safeDescription.contains("private.person") && !error.safeDescription.contains("/Users/"),
+          "Codex errors never repeat server PII or paths")
+}
+
+let gateData = try? JSONEncoder().encode(CodexGateState(
+    schemaVersion: 1, state: .active, resetAt: ahead, updatedAt: now))
+let gateText = gateData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+check(gateText.contains("schemaVersion") && !gateText.contains("path") && !gateText.contains("account"),
+      "the execution gate persists no repository or account identity")
+equal(MonitorSettings.defaults.codexEnabled, false, "Codex support defaults off after upgrade")
+equal(MonitorSettings.defaults.claudeEnabled, true, "Claude support stays on after upgrade")
+if let legacy = decodeSettings(#"{"claudeProjectsPath":"/tmp/x","managesLoopFile":true}"#) {
+    equal(legacy.codexEnabled, false, "legacy settings keep the Codex preview disabled")
+    equal(legacy.claudeEnabled, true, "legacy settings keep Claude enabled")
+} else {
+    fail("legacy settings with no Codex keys decode")
+}
+
+withTemporaryDirectory("Codex app-server transport") { directory in
+    let fake = directory.appendingPathComponent("fake-codex")
+    let script = #"""
+    #!/bin/sh
+    IFS= read -r initialize
+    test -n "$initialize"
+    printf '%s\n' '{"id":1,"result":{}}'
+    IFS= read -r initialized
+    test -n "$initialized"
+    IFS= read -r request
+    test -n "$request"
+    printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":27,"windowDurationMins":300,"resetsAt":1800003600},"secondary":null}}}'
+    """#
+    try script.write(to: fake, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    let repository = CodexRateLimitRepository(
+        timeout: 2, executableURL: fake, arguments: [], environment: [:])
+    let fetched = try repository.fetch(now: now)
+    equal(fetched.primary?.usedPercentage, 27, "the repository completes the JSONL handshake")
+    equal(fetched.primary?.durationMinutes, 300, "the repository returns projected fields")
+    equal(fetched.capturedAt, now, "the repository timestamps the local capture")
+}
+
+withTemporaryDirectory("Codex app-server early EOF") { directory in
+    let fake = directory.appendingPathComponent("fake-codex")
+    let script = #"""
+    #!/bin/sh
+    exec 1>&-
+    sleep 1
+    """#
+    try script.write(to: fake, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+    let repository = CodexRateLimitRepository(
+        timeout: 2, executableURL: fake, arguments: [], environment: [:])
+    do {
+        _ = try repository.fetch(now: now)
+        fail("early app-server EOF is rejected")
+    } catch let error as CodexSupportError {
+        equal(error, .unexpectedEOF, "early app-server EOF returns an error instead of crashing")
+    }
+}
+
+withTemporaryDirectory("Codex executable discovery") { directory in
+    let localBin = directory.appendingPathComponent(".local/bin", isDirectory: true)
+    try FileManager.default.createDirectory(at: localBin, withIntermediateDirectories: true)
+    let executable = localBin.appendingPathComponent("codex")
+    try "#!/bin/sh\n".write(to: executable, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+    equal(CodexExecutableLocator.locate(environment: ["PATH": "/usr/bin"], home: directory),
+          executable, "GUI discovery finds Codex in the user-local bin directory")
+}
+
 // MARK: - Which build is running
 
 section("BuildInfo")
@@ -1011,7 +1167,7 @@ equal(BuildInfo.isApplicationsPath("/Users/samantha/Applications/Whip.app", home
 
 // A block that throws or returns early would otherwise shrink the denominator
 // and still report "all passed".
-let expectedChecks = 206
+let expectedChecks = 234
 print("\n\(checks - failures)/\(checks) checks passed")
 if checks != expectedChecks {
     print("EXPECTED \(expectedChecks) checks, ran \(checks) — a test block was skipped or added without updating the count")

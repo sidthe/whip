@@ -8,76 +8,150 @@ import AppKit
 /// position, so the bar said "running" while Whip had rested the loop at 91%.
 struct UsageMenuBarLabel: View {
     let snapshot: UsageSnapshot
+    let codexSnapshot: CodexUsageSnapshot
+    let claudeEnabled: Bool
+    let codexEnabled: Bool
+    @AppStorage("selectedProvider") private var selectedProviderRaw = AgentProvider.claude.rawValue
 
     var body: some View {
         HStack(spacing: 4) {
-            WhipMark(state: snapshot.loopState)
-                .frame(width: 18, height: 18)
+            ZStack(alignment: .bottomTrailing) {
+                WhipMark(state: selectedState)
+                if otherProviderIsResting {
+                    Circle().fill(Brand.paused)
+                        .frame(width: 5, height: 5)
+                        .overlay(Circle().stroke(.background, lineWidth: 1))
+                }
+            }
+            .frame(width: 18, height: 18)
             // Empty for a session with no plan quota, where the mark alone is
             // the whole story. An empty Text would still take the spacing.
-            if !snapshot.menuBarText().isEmpty {
-                Text(snapshot.menuBarText())
+            if !menuText.isEmpty || enabledProviders.count > 1 {
+                Text(menuText)
                     .monospacedDigit()
+                    // MenuBarExtra anchors its window to the full label. A
+                    // percentage and a reset time have different natural
+                    // widths, so switching providers used to slide the whole
+                    // popover sideways beneath the pointer.
+                    .frame(width: 44, alignment: .trailing)
             }
         }
+        // Fix the complete MenuBarExtra label, not only its Text child. macOS
+        // otherwise briefly remeasures the container when @AppStorage changes
+        // and reanchors the open window a few points to the right.
+        .frame(width: 66, alignment: .leading)
+        .transaction { $0.animation = nil }
         .accessibilityLabel(accessibility)
     }
 
+    private var enabledProviders: [AgentProvider] {
+        AgentProvider.allCases.filter {
+            $0 == .claude ? claudeEnabled : codexEnabled
+        }
+    }
+
+    private var selectedProvider: AgentProvider? {
+        let stored = AgentProvider(rawValue: selectedProviderRaw)
+        return enabledProviders.first(where: { $0 == stored }) ?? enabledProviders.first
+    }
+
+    private var selectedState: LoopState {
+        switch selectedProvider {
+        case .claude: snapshot.loopState
+        case .codex: codexSnapshot.loopState
+        case nil: .unmanaged
+        }
+    }
+
+    private var otherProviderIsResting: Bool {
+        enabledProviders.count > 1 && (
+            selectedProvider == .claude
+                ? codexSnapshot.loopState == .resting
+                : snapshot.loopState == .resting
+        )
+    }
+
+    private var menuText: String {
+        if selectedProvider == .codex {
+            if codexSnapshot.loopState == .resting {
+                return codexSnapshot.resumeAt?.formatted(date: .omitted, time: .shortened)
+                    ?? "Codex"
+            }
+            return codexSnapshot.primaryFraction
+                .map { "\(Int(($0 * 100).rounded()))%" } ?? "—"
+        }
+        return selectedProvider == .claude ? snapshot.menuBarText() : ""
+    }
+
     private var accessibility: String {
-        let loop = "Whip, loop \(snapshot.loopState.displayName.lowercased())"
+        guard let selectedProvider else { return "Whip, no providers enabled" }
+        let loop = "Whip, \(selectedProvider.displayName), loop \(selectedState.displayName.lowercased())"
+        let other = otherProviderIsResting ? ", other provider resting" : ""
+        if selectedProvider == .codex {
+            let quota = codexSnapshot.primaryUsagePercentage
+                .map { ", \(codexSnapshot.primaryLabel.lowercased()) \(Int($0.rounded())) percent used" }
+                ?? ", quota unknown"
+            return loop + quota + other
+        }
         if snapshot.loopState == .resting, !snapshot.menuBarText().isEmpty {
-            return "\(loop), resuming at \(snapshot.menuBarText())"
+            return "\(loop), resuming at \(snapshot.menuBarText())\(other)"
         }
         if snapshot.hasNoPlanQuota {
-            return "\(loop), no plan quota"
+            return "\(loop), no plan quota\(other)"
         }
         guard let fraction = snapshot.quotaFraction else {
-            return "\(loop), quota unknown"
+            return "\(loop), quota unknown\(other)"
         }
-        return "\(loop), \(Int(fraction * 100)) percent used"
+        return "\(loop), \(Int(fraction * 100)) percent used\(other)"
     }
 }
 
 struct UsagePopoverView: View {
     @EnvironmentObject private var store: UsageStore
+    @AppStorage("selectedProvider") private var selectedProviderRaw = AgentProvider.claude.rawValue
+
+    private var enabledProviders: [AgentProvider] {
+        AgentProvider.allCases.filter {
+            $0 == .claude ? store.settings.claudeEnabled : store.settings.codexEnabled
+        }
+    }
+
+    private var selectedProvider: AgentProvider? {
+        let stored = AgentProvider(rawValue: selectedProviderRaw)
+        return enabledProviders.first(where: { $0 == stored }) ?? enabledProviders.first
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            header
+            if enabledProviders.count > 1 { providerPicker }
 
-            if let url = store.pendingLoopFileAdoption {
+            if selectedProvider == .claude, let url = store.pendingLoopFileAdoption {
                 adoptionPrompt(url)
                 Divider()
             }
 
-            metrics
-
-            if let caption = store.snapshot.stalenessWarning() {
-                Label(caption, systemImage: "clock.badge.exclamationmark")
-                    .font(.caption).foregroundStyle(Brand.paused)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let note = store.snapshot.quotaAge.note {
-                // Deliberately secondary, not Brand.paused. These are states
-                // where Whip is waiting on Claude Code, not on the user.
-                Label(note, systemImage: store.snapshot.hasNoPlanQuota ? "infinity" : "arrow.clockwise.circle")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !store.snapshot.loopStateReason.isEmpty {
-                Text(store.snapshot.loopStateReason)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            switch selectedProvider {
+            case .claude: claudePage
+            case .codex: codexPage
+            case nil: noProvidersPage
             }
 
             Divider()
 
-            Toggle("Autonomous Loop", isOn: Binding(
-                get: { store.snapshot.loopEnabled },
-                set: { store.setLoopEnabled($0) }
-            ))
-            .font(.headline)
-            .disabled(store.pendingLoopFileAdoption != nil)
+            if selectedProvider == .codex {
+                Toggle("Codex autonomous loop", isOn: Binding(
+                    get: { store.codexSnapshot.loopEnabled },
+                    set: { store.setCodexLoopEnabled($0) }
+                ))
+                .font(.headline)
+            } else if selectedProvider == .claude {
+                Toggle("Claude autonomous loop", isOn: Binding(
+                    get: { store.snapshot.loopEnabled },
+                    set: { store.setLoopEnabled($0) }
+                ))
+                .font(.headline)
+                .disabled(store.pendingLoopFileAdoption != nil)
+            }
 
             ForEach(problems, id: \.self) { problem in
                 Label(problem, systemImage: "exclamationmark.triangle")
@@ -91,7 +165,125 @@ struct UsagePopoverView: View {
         .frame(width: 340)
     }
 
-    private var header: some View {
+    private var providerPicker: some View {
+        Picker("Provider", selection: $selectedProviderRaw) {
+            ForEach(enabledProviders, id: \.rawValue) { provider in
+                Text(provider == .claude ? "Claude" : "Codex").tag(provider.rawValue)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    private var noProvidersPage: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("No providers enabled", systemImage: "pause.circle")
+                .font(.headline)
+            Text("Enable Claude or Codex in Settings to monitor quota and manage an autonomous loop.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var claudePage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            claudeHeader
+            metrics
+
+            if let caption = store.snapshot.stalenessWarning() {
+                Label(caption, systemImage: "clock.badge.exclamationmark")
+                    .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let note = store.snapshot.quotaAge.note {
+                Label(note, systemImage: store.snapshot.hasNoPlanQuota
+                      ? "infinity" : "arrow.clockwise.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !store.snapshot.loopStateReason.isEmpty {
+                Text(store.snapshot.loopStateReason)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var codexPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            codexHeader
+
+            VStack(spacing: 9) {
+                if let reset = store.codexSnapshot.primaryResetAt {
+                    MetricRow("\(store.codexSnapshot.primaryLabel) resets",
+                              codexResetText(reset), "calendar")
+                }
+                if let reset = store.codexSnapshot.secondaryResetAt {
+                    MetricRow("\(store.codexSnapshot.secondaryLabel) resets",
+                              codexResetText(reset), "calendar.badge.clock")
+                }
+            }
+
+            Text(store.codexSnapshot.loopStateReason)
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let error = store.codexError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Brand.paused)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var codexHeader: some View {
+        HStack(spacing: 12) {
+            UsageRing(
+                fraction: store.codexSnapshot.primaryFraction,
+                caption: store.codexSnapshot.primaryLabel,
+                tint: codexPrimaryTint,
+                accessibilityWindow: "Codex \(store.codexSnapshot.primaryLabel.lowercased()) window"
+            )
+
+            if let secondary = store.codexSnapshot.secondaryFraction {
+                UsageRing(
+                    fraction: secondary,
+                    caption: store.codexSnapshot.secondaryLabel,
+                    tint: secondary >= store.settings.codexPauseThresholds.weekly / 100
+                        ? Brand.paused : Brand.primary,
+                    accessibilityWindow: "Codex \(store.codexSnapshot.secondaryLabel.lowercased()) window"
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Codex").font(.headline)
+                Text(store.codexIsLoading ? "Loading" : store.codexSnapshot.loopState.displayName)
+                    .font(.subheadline)
+                    .foregroundStyle(store.codexSnapshot.loopState == .resting
+                                     ? Brand.paused : Brand.running)
+            }
+            Spacer()
+        }
+    }
+
+    private var codexPrimaryTint: Color {
+        switch store.codexSnapshot.loopState {
+        case .resting: Brand.paused
+        case .unmanaged: Brand.grey
+        case .active:
+            (store.codexSnapshot.primaryFraction ?? 0)
+                >= store.settings.codexPauseThresholds.fiveHour / 100
+                ? Brand.primary : Brand.running
+        }
+    }
+
+    private func codexResetText(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        guard !Calendar.current.isDate(date, inSameDayAs: .now) else { return time }
+        return "\(date.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+    }
+
+    private var claudeHeader: some View {
         HStack(spacing: 12) {
             // Two dials side by side rather than one inside the other. There is
             // room for both at full size, and each then carries its own figure
@@ -184,22 +376,37 @@ struct UsagePopoverView: View {
     }
 
     private var problems: [String] {
-        [store.loopFileError, store.estimateError].compactMap { $0 }
+        switch selectedProvider {
+        case .claude: [store.loopFileError, store.estimateError].compactMap { $0 }
+        case .codex, nil: []
+        }
     }
 
     private var footer: some View {
         HStack {
-            Text("Updated \(store.snapshot.updatedAt, style: .relative) ago")
-                .font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Button { Task { await store.refresh(rescanTranscripts: true) } } label: {
-                Image(systemName: "arrow.clockwise")
+            if selectedProvider != nil {
+                Text("Updated \(selectedUpdatedAt, style: .relative) ago")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderless)
-            .help("Refresh now")
+            Spacer()
+            if selectedProvider != nil {
+                Button { Task { await store.refresh(rescanTranscripts: true) } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .help("Refresh now")
+            }
             settingsButton
             Button("Quit") { NSApp.terminate(nil) }
                 .buttonStyle(.borderless)
+        }
+    }
+
+    private var selectedUpdatedAt: Date {
+        switch selectedProvider {
+        case .claude: store.snapshot.updatedAt
+        case .codex: store.codexSnapshot.updatedAt
+        case nil: .now
         }
     }
 

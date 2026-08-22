@@ -4,6 +4,7 @@
 #
 #   ./scripts/uninstall.sh              remove the app, bridge and setting
 #   ./scripts/uninstall.sh --remove-loop  also delete ~/.claude/loop.md
+#   ./scripts/uninstall.sh --codex       also remove the Codex preview gate
 #   ./scripts/uninstall.sh --dry-run
 #
 # Deliberately does not touch ~/.claude/projects or any repository.
@@ -13,7 +14,9 @@ set -euo pipefail
 PREFIX="/Applications"
 REMOVE_LOOP=0
 DRY_RUN=0
+REMOVE_CODEX=0
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -27,6 +30,10 @@ while [[ $# -gt 0 ]]; do
     ;;
   --dry-run)
     DRY_RUN=1
+    shift
+    ;;
+  --codex)
+    REMOVE_CODEX=1
     shift
     ;;
   -h | --help)
@@ -108,6 +115,22 @@ if ((DRY_RUN)); then
   echo "  would run: defaults delete com.sidthe.Whip"
 else
   defaults delete com.sidthe.Whip 2>/dev/null && echo "  removed preferences" || true
+fi
+
+if ((REMOVE_CODEX)); then
+  say "Removing the Codex preview gate"
+  remove "$CODEX_DIR/whip/whip-codex-tick"
+  remove "$CODEX_DIR/whip/codex-sensitive-data-guard.py"
+  remove "$CODEX_DIR/whip/codex-active.md"
+
+  hooks="$CODEX_DIR/hooks.json"
+  if [[ -f $hooks ]] && command -v python3 >/dev/null 2>&1 && ((!DRY_RUN)); then
+    python3 scripts/codex-hook-config.py remove "$hooks"
+  elif ((DRY_RUN)); then
+    echo "  would remove Whip's exact PreToolUse entry from $hooks"
+  fi
+else
+  say "Leaving the Codex preview gate in place (--codex to remove it)"
 fi
 
 # Opt-in, because the file may be one the user wrote themselves — and even a

@@ -7,14 +7,14 @@
 
 <p align="center">
   <strong>Whip decides when your coding agent works and when it rests.</strong><br>
-  A macOS menu-bar app that watches Claude Code's quota and switches its loop on and off for you.
+  A macOS menu-bar app that watches Claude Code and Codex quota and switches autonomous work on and off for you.
 </p>
 
 <p align="center">
   <a href="https://github.com/sidthe/whip/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/sidthe/whip/actions/workflows/tests.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-1a73e8"></a>
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-202124">
-  <img alt="No network" src="https://img.shields.io/badge/network-none-1e8e3e">
+  <img alt="Local privacy boundary" src="https://img.shields.io/badge/privacy-local--only-1e8e3e">
 </p>
 
 ---
@@ -43,8 +43,15 @@ Whip puts a rein on it.
                                    every /loop tick reads this file
 ```
 
-Whip never starts Claude, never runs a loop, and never touches the network. It
-changes one file, and that file changes what the next tick does.
+Whip never starts Claude or runs its loop. The Claude path never touches the
+network: it changes one file, and that file changes what the next tick does.
+The opt-in Codex support asks the authenticated local Codex process for quota;
+Whip itself still opens no network connection.
+
+Codex support reads ChatGPT quota through the local Codex app-server and gates
+an explicitly scheduled `whip-codex-tick`. It is disabled by default; Claude
+remains enabled for existing installations, and either provider can be turned
+on or off independently.
 
 ## What it does
 
@@ -63,7 +70,10 @@ changes one file, and that file changes what the next tick does.
   wait for data that is never coming.
 - **Hands you the override** — one switch forces resting whatever the quota says.
 - **A widget** for loop state and burn rate without opening anything.
-- **No network, ever.** One file changes, in your home directory.
+- **Separate provider views.** Claude and Codex each have their own status,
+  thresholds, autonomous-loop control, popover tab, and widget.
+- **No direct network client.** Claude support is entirely local. The Codex
+  integration delegates its authenticated quota request to the installed Codex CLI.
 
 ## The mark
 
@@ -136,6 +146,49 @@ step is idempotent, and it refuses rather than guesses if anything is missing.
 Useful flags: `--prefix ~/Applications` to install elsewhere, `--no-statusline`
 for the app alone, `--unsigned` to skip signing deliberately, `--dry-run` to see
 what it would do.
+
+### Codex support (opt-in)
+
+Codex support requires Codex, plus the canonical
+`credentials-scanner` clone. It is deliberately not installed by default:
+
+```bash
+CREDENTIALS_SCANNER_DIR=~/Development/projects/credentials-scanner \
+  ./scripts/install.sh --codex
+```
+
+This installs `~/.codex/whip/whip-codex-tick` and merges one `PreToolUse` Bash
+hook into `~/.codex/hooks.json`, after running the scanner's self-tests. Review
+and trust that hook on the first Codex launch. Existing hook configuration is
+preserved and backed up.
+
+Enable **Codex support** in Whip Settings, then invoke the gate from the external
+schedule of your choice, in the repository it should work on:
+
+```bash
+cd ~/code/my-project
+~/.codex/whip/whip-codex-tick
+```
+
+Whip does not create that schedule. A resting tick exits before Codex starts; an
+active tick starts exactly one sandboxed `codex exec` turn.
+
+Whip projects only quota percentages, window durations, reset instants, and a
+local timestamp from app-server. It does not persist raw protocol messages,
+account identifiers, email, auth tokens, session ids, transcript paths, or the
+repository path. The execution gate state contains only work/rest state and
+times.
+
+The menu popover and Settings use separate **Claude** and **Codex** tabs. Each
+provider can be disabled independently. Codex windows use the duration reported
+by app-server—so a seven-day allocation is labelled **Weekly**, not “primary.”
+The widget gallery offers separate **Whip — Claude** and **Whip — Codex**
+widgets instead of mixing both providers into one view.
+
+The publishing hook delegates to the canonical credentials scanner and
+abbreviates home paths in feedback. This is defence in depth, not a claim that
+arbitrary prose or pixels can be proven free of PII. Strict repositories should
+also use `.secretscanpolicy`, installed Git hooks, CI scanning, and manual review.
 
 Then open it:
 
@@ -295,10 +348,13 @@ does.
 
 ## Privacy
 
-Whip makes **no network requests of any kind**. Transcripts are read from disk to
-compute a local estimate and are never copied, summarised or transmitted. The
-bridge writes rate-limit metadata only — never prompts, never transcript content.
-All state stays in `~/.claude` and the app's own container.
+Whip contains **no direct network client**. Claude transcripts are read from
+disk to compute a local estimate and are never copied, summarised or
+transmitted. The Claude bridge writes rate-limit metadata only—never prompts or
+transcript content. Codex quota is requested through the authenticated local
+Codex CLI, then immediately reduced to percentages, window durations, reset
+times, and a local timestamp. Raw account/session protocol data is discarded.
+State stays in `~/.claude`, `~/.codex/whip`, and the app's own container.
 
 ## Documentation
 

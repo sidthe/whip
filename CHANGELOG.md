@@ -5,6 +5,38 @@ versions follow [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-08-22
+
+### Added
+- **Opt-in Codex support beside Claude.** Whip reads ChatGPT/Codex quota through
+  the authenticated local `codex app-server`, labels windows from their reported
+  duration (including weekly allocations), and controls an independent execution
+  gate for scheduled Codex ticks.
+- **Separate provider surfaces.** Claude and Codex have their own popover tabs,
+  settings, status, thresholds, autonomous-loop control, and independently
+  addable widgets. Either provider can be disabled without hiding its settings
+  tab, and disabling both leaves a clear route back to Settings.
+- **Mandatory Codex publishing guard.** `./scripts/install.sh --codex` installs a
+  fail-closed adapter to the canonical `credentials-scanner` and a quota-aware
+  `~/.codex/whip/whip-codex-tick` helper.
+
+### Changed
+- Settings now puts the global login option first, gives each provider an
+  equivalent status/resume card above its loop controls, and makes the provider
+  selector deliberately prominent.
+- The Settings window has a stable, roomier minimum height. The menu-bar label
+  has a fixed outer width so changing providers cannot move the open popover.
+- Codex's first quota request shows an explicit Loading state and survives an
+  unrelated Claude watcher refresh instead of waiting for the retry interval.
+
+### Security
+- Codex protocol responses are immediately projected to quota percentages,
+  durations, reset times, and a local timestamp. Whip does not persist or log
+  raw responses, account identifiers, email, auth tokens, sessions, transcript
+  paths, or repository identity.
+- The Codex gate stores only work/rest state and timestamps. Active decisions
+  expire after 15 minutes, and missing scanner/hook state fails closed.
+
 ## [0.6.0] — 2026-08-13
 
 ### Changed
@@ -87,7 +119,8 @@ First release.
   to a directory the next build deletes.
 - **Never talks to the network.** Nothing leaves the machine.
 
-[Unreleased]: https://github.com/sidthe/whip/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/sidthe/whip/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/sidthe/whip/releases/tag/v0.7.0
 [0.6.0]: https://github.com/sidthe/whip/releases/tag/v0.6.0
 [0.5.0]: https://github.com/sidthe/whip/releases/tag/v0.5.0
 [0.4.1]: https://github.com/sidthe/whip/releases/tag/v0.4.1

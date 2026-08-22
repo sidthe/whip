@@ -16,9 +16,10 @@ help: ## List the available targets
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[1;34m%-12s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: test
-test: ## Run the WhipKit suite and the statusline bridge tests
+test: ## Run the WhipKit suite and both agent bridge/gate tests
 	swift run WhipKitTests
 	./scripts/test-statusline.sh
+	./scripts/test-codex-support.sh
 
 .PHONY: hooks
 hooks: ## Install the local secret/PII scan git hooks

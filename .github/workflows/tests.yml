@@ -26,6 +26,9 @@ jobs:
       - name: Statusline bridge tests
         run: ./scripts/test-statusline.sh
 
+      - name: Codex execution and privacy-gate tests
+        run: ./scripts/test-codex-support.sh
+
       - name: Shellcheck
         run: |
           brew install shellcheck
@@ -91,7 +94,7 @@ jobs:
           app="$(find ~/Library/Developer/Xcode/DerivedData -name 'Whip.app' -type d -print -quit)"
           test -n "$app" || { echo "::error::no built Whip.app found"; exit 1; }
 
-          for template in loop-active.md loop-resting.md; do
+          for template in loop-active.md loop-resting.md codex-active.md; do
             test -f "$app/Contents/Resources/$template" \
               || { echo "::error::missing from bundle: $template"; exit 1; }
             echo "bundled: $template"
