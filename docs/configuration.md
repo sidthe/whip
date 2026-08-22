@@ -17,7 +17,7 @@ checkbox.
 | First Codex window threshold | 85% | Rests only Codex when its first reported window reaches this value. The UI names it from its real duration, such as Weekly. |
 | Additional Codex window threshold | 95% | Appears only when Codex reports another window and uses that window's real duration as its label. |
 
-## Codex preview privacy boundary
+## Codex privacy boundary
 
 Codex support is disabled by default. When enabled, Whip launches
 `codex app-server --stdio` for a bounded quota request and keeps only

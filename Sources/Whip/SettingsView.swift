@@ -53,14 +53,7 @@ struct SettingsView: View {
         Form {
             generalSection
 
-            Section {
-                Picker("Provider", selection: $selectedProviderRaw) {
-                    Text("Claude").tag(AgentProvider.claude.rawValue)
-                    Text("Codex").tag(AgentProvider.codex.rawValue)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
+            providerPickerSection
 
             providerStatusSection
 
@@ -86,6 +79,44 @@ struct SettingsView: View {
 
     private var selectedProvider: AgentProvider {
         AgentProvider(rawValue: selectedProviderRaw) ?? .claude
+    }
+
+    private var providerPickerSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Choose provider").font(.headline)
+                        Text("Status and controls below follow this selection.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "rectangle.2.swap")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Brand.primary)
+                }
+
+                Picker("Provider", selection: $selectedProviderRaw) {
+                    Text("Claude").tag(AgentProvider.claude.rawValue)
+                    Text("Codex").tag(AgentProvider.codex.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .labelsHidden()
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Brand.primary.opacity(0.13))
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Brand.primary.opacity(0.7), lineWidth: 2)
+            }
+        } header: {
+            Text("Provider")
+        }
     }
 
     private var generalSection: some View {
