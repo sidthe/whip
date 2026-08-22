@@ -76,11 +76,10 @@ struct SettingsView: View {
             aboutSection
         }
         .formStyle(.grouped)
-        // Width only. Pinning the height to 600 left the content — which
-        // measures 632 — scrolling by the 32pt it was short, with the last
-        // footer line clipped. Unpinned, the Settings scene sizes the window to
-        // whatever the current state actually needs.
+        // Keep the shorter Codex tab from collapsing Settings into a cramped
+        // utility panel. Taller Claude content remains scrollable.
         .frame(width: 520)
+        .frame(minHeight: 680)
         .background(WindowBringsItselfForward())
         .onAppear { launchAtLogin.refresh() }
     }
@@ -142,7 +141,8 @@ struct SettingsView: View {
     }
 
     private var providerStateName: String {
-        switch selectedProvider {
+        if selectedProvider == .codex && store.codexIsLoading { return "Loading" }
+        return switch selectedProvider {
         case .claude where !store.settings.claudeEnabled: "Off"
         case .codex where !store.settings.codexEnabled: "Off"
         default: providerState.displayName
@@ -152,6 +152,7 @@ struct SettingsView: View {
     private var providerStatusDetail: String {
         if selectedProvider == .codex {
             guard store.settings.codexEnabled else { return "Enable Codex support below to read quota." }
+            if store.codexIsLoading { return "Reading quota from the local Codex app-server…" }
             if store.codexSnapshot.loopState == .resting,
                let resume = store.codexSnapshot.resumeAt {
                 return "Resumes \(settingsResetText(resume))"

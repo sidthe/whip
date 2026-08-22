@@ -35,6 +35,7 @@ final class UsageStore: ObservableObject {
     /// one job that matters, and collapsing the two hid it behind the other.
     @Published private(set) var loopFileError: String?
     @Published private(set) var codexError: String?
+    @Published private(set) var codexIsLoading = false
     @Published var loopFileMessage: String?
     /// Set on first run when a loop file exists that Whip did not write.
     @Published var pendingLoopFileAdoption: URL?
@@ -215,26 +216,42 @@ final class UsageStore: ObservableObject {
         publishWidgetSnapshotIfChanged(result.snapshot)
 
         if currentSettings.codexEnabled {
-            await refreshCodex(settings: currentSettings, token: token)
+            await refreshCodex()
         } else {
             codexSnapshot = CodexUsageSnapshot()
+            codexIsLoading = false
             codexError = nil
             snapshot.codex = nil
             publishWidgetSnapshotIfChanged(snapshot)
         }
     }
 
-    private func refreshCodex(settings: MonitorSettings, token: Int) async {
+    private func refreshCodex() async {
         let due = lastCodexAttemptAt.map { Date().timeIntervalSince($0) >= 60 } ?? true
         if due {
             // Set before leaving the actor. A Claude file-watcher refresh can
             // cancel this task, and without the timestamp each replacement
             // would start another app-server subprocess behind it.
             lastCodexAttemptAt = .now
+            codexIsLoading = true
+            if lastCodexState == nil {
+                var loading = CodexUsageSnapshot()
+                loading.enabled = true
+                loading.loopStateReason = "Loading Codex quota…"
+                codexSnapshot = loading
+            }
             let fetched = await Task.detached(priority: .utility) {
                 Result { try CodexRateLimitRepository().fetch() }
             }.value
-            guard token == generation, !Task.isCancelled else { return }
+            // Codex quota is independent of Claude's refresh generation. A
+            // watcher event may replace that refresh while app-server is
+            // answering; discarding the valid result delayed quota for a full
+            // retry interval. Only disabling Codex invalidates the response.
+            guard settings.codexEnabled else {
+                codexIsLoading = false
+                return
+            }
+            codexIsLoading = false
 
             switch fetched {
             case .success(let state):
@@ -249,8 +266,13 @@ final class UsageStore: ObservableObject {
                 codexError = CodexSupportError.launchFailed.safeDescription
                 lastCodexUnavailable = false
             }
+        } else if codexIsLoading {
+            // Join the request already in flight without replacing its loading
+            // state with a premature "no data" snapshot.
+            return
         }
 
+        let settings = self.settings
         let reading = CodexRateLimitState.reading(
             from: lastCodexState, unavailable: lastCodexUnavailable)
         let decision = CodexDecisionEngine.decide(

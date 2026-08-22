@@ -36,6 +36,11 @@ struct UsageMenuBarLabel: View {
                     .frame(width: 44, alignment: .trailing)
             }
         }
+        // Fix the complete MenuBarExtra label, not only its Text child. macOS
+        // otherwise briefly remeasures the container when @AppStorage changes
+        // and reanchors the open window a few points to the right.
+        .frame(width: 66, alignment: .leading)
+        .transaction { $0.animation = nil }
         .accessibilityLabel(accessibility)
     }
 
@@ -252,7 +257,7 @@ struct UsagePopoverView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Codex").font(.headline)
-                Text(store.codexSnapshot.loopState.displayName)
+                Text(store.codexIsLoading ? "Loading" : store.codexSnapshot.loopState.displayName)
                     .font(.subheadline)
                     .foregroundStyle(store.codexSnapshot.loopState == .resting
                                      ? Brand.paused : Brand.running)
